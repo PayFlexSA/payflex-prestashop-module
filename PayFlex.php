@@ -39,7 +39,7 @@ class PayFlex extends PaymentModule
     {
         $this->name = 'PayFlex';
         $this->tab = 'payments_gateways';
-        $this->version = '2.0.0';
+        $this->version = '2.1.0';
         $this->author = 'PayFlex';
         $this->need_instance = 1;
 
@@ -121,6 +121,7 @@ class PayFlex extends PaymentModule
         // }
 
         Configuration::updateValue('PAYFLEX_LIVE_MODE', false);
+        Configuration::updateValue('PAYFLEX_CRON_MODE', 0); // 0 = Symfony console (new installs default)
 
         include dirname(__FILE__) . '/sql/install.php';
 
@@ -137,8 +138,92 @@ class PayFlex extends PaymentModule
         $this->registerHook('displayProductButtons') &&
         $this->registerHook('displayProductAdditionalInfo');
     }
-    public function processOrders($id_shop = 0){
-        
+    public function processOrders($id_shop = 0)
+    {
+        include_once _PS_MODULE_DIR_ . 'PayFlex/PayFlexService.php';
+
+        if (!$id_shop) {
+            $id_shop = (int) Configuration::get('PS_SHOP_DEFAULT');
+        }
+
+        $sql = '
+        SELECT c.id_cart, c.id_lang, cu.id_customer, c.id_shop, cu.firstname, cu.lastname, cu.email,pf.*, c.secure_key
+        FROM ' . _DB_PREFIX_ . 'cart c
+        LEFT JOIN ' . _DB_PREFIX_ . 'orders o ON (o.id_cart = c.id_cart)
+        RIGHT JOIN ' . _DB_PREFIX_ . 'customer cu ON (cu.id_customer = c.id_customer)
+        RIGHT JOIN ' . _DB_PREFIX_ . 'cart_product cp ON (cp.id_cart = c.id_cart)
+        RIGHT JOIN ' . _DB_PREFIX_ . 'PayFlex pf ON (pf.cart_id = c.id_cart)
+        WHERE DATE_SUB(CURDATE(),INTERVAL 2 DAY) <= c.date_add AND o.id_order IS NULL
+        AND c.id_shop = ' . (int) $id_shop;
+        $sql .= Shop::addSqlRestriction(Shop::SHARE_CUSTOMER, 'c');
+
+        $carts = Db::getInstance()->executeS($sql);
+        $prod = Configuration::get('PAYFLEX_PRODUCTION', false);
+        $clientId = Configuration::get('PAYFLEX_CLIENTID', null);
+        $secret = Configuration::get('PAYFLEX_SECRET', null);
+        $env = $prod ? 'production' : 'develop';
+        $ppService = new PayFlexService($env, $clientId, $secret);
+        $module_name = 'PayFlex';
+        $total = 0;
+
+        if (!empty($carts)) {
+            foreach ($carts as $cartOrder) {
+                $ppOrderId = $cartOrder['partpay_id'];
+                $payflexApiResponse = $ppService->getTransactionStatus($ppOrderId);
+                if ($payflexApiResponse) {
+                    if (isset($payflexApiResponse["orderStatus"]) && $payflexApiResponse["orderStatus"] == "Approved"
+                        && $payflexApiResponse["merchantReference"] == $cartOrder['id_cart'])
+                    {
+                        $cart_id = $cartOrder['id_cart'];
+                        $payment_status = Configuration::get('PS_OS_PAYMENT');
+                        $message = 'OrderId: ' . $ppOrderId;
+                        $secure_key = $cartOrder['secure_key'];
+                        $loadCart = new Cart((int) $cart_id);
+
+                        // In CLI context there may be no active currency in Context.
+                        $currency_id = (int) $loadCart->id_currency;
+                        if ($currency_id <= 0) {
+                            $currency_id = (int) Configuration::get('PS_CURRENCY_DEFAULT');
+                        }
+
+                        // Ensure validateOrder has a complete legacy context when executed from CLI.
+                        $context = Context::getContext();
+                        $context->cart = $loadCart;
+                        $context->customer = new Customer((int) $loadCart->id_customer);
+                        $context->currency = new Currency($currency_id);
+                        $context->language = new Language((int) $loadCart->id_lang);
+                        $context->shop = new Shop((int) $loadCart->id_shop);
+
+                        try {
+                            $existingOrderId = (int) $this->getOrderIdByCartId((int) $cart_id);
+
+                            $this->validateOrder(
+                                $cart_id,
+                                $payment_status,
+                                $loadCart->getOrderTotal(),
+                                $module_name,
+                                $message,
+                                array('transaction_id' => $ppOrderId),
+                                $currency_id, false,
+                                $secure_key
+                            );
+                            $createdOrderId = (int) $this->getOrderIdByCartId((int) $cart_id);
+                            if ($createdOrderId > 0 && $createdOrderId !== $existingOrderId) {
+                                $total++;
+                            }
+                        } catch (Throwable $e) {
+                            // Continue processing remaining orders, but keep a debug trace.
+                            PrestaShopLogger::addLog(
+                                sprintf('PayFlex cron: failed to validate cart %d (%s)', (int) $cart_id, $e->getMessage()),
+                                3
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        return $total;
     }
     public function uninstall()
     {
@@ -147,6 +232,7 @@ class PayFlex extends PaymentModule
         Configuration::deleteByName('PAYFLEX_WIDGET_ENABLE');
         Configuration::deleteByName('PAYFLEX_CLIENTID');
         Configuration::deleteByName('PAYFLEX_SECRET');
+        Configuration::deleteByName('PAYFLEX_CRON_MODE');
         include dirname(__FILE__) . '/sql/uninstall.php';
         return parent::uninstall();
     }
@@ -164,11 +250,32 @@ class PayFlex extends PaymentModule
         $token = $this->generateCronToken();
 
         $store_url = $this->context->link->getBaseLink();
-        
+        $cronMode = (int) Configuration::get('PAYFLEX_CRON_MODE');
+        $psRootDir = defined('_PS_ROOT_DIR_') ? _PS_ROOT_DIR_ : dirname(dirname(__FILE__) . '/../..');
+        $isMultistore = class_exists('Shop') && Shop::isFeatureActive();
+        $currentShopId = (int) $this->context->shop->id;
+        $baseConsoleCmd = 'php ' . $psRootDir . '/bin/console payflex:process-orders';
+        $currentShopConsoleCmd = $baseConsoleCmd . ' --shop-id=' . $currentShopId;
+        $legacyCronUrl = $this->context->link->getModuleLink(
+            $this->name,
+            'cron',
+            array(
+                'token' => $token,
+                'id_shop' => $currentShopId,
+            ),
+            true
+        );
+
         $this->context->smarty->assign(
             array(
-                'module_dir'=> $this->_path,
-                'payflex_cron' => $store_url . 'modules/PayFlex/PayFlex-cron.php?token=' . $token . '&id_shop=' . $this->context->shop->id,
+                'module_dir' => $this->_path,
+                'payflex_cron' => $legacyCronUrl,
+                'payflex_cron_mode' => $cronMode,
+                'payflex_console_cmd' => $baseConsoleCmd,
+                'payflex_console_cmd_current_shop' => $currentShopConsoleCmd,
+                'payflex_console_cmd_effective' => $isMultistore ? $currentShopConsoleCmd : $baseConsoleCmd,
+                'payflex_current_shop_id' => $currentShopId,
+                'payflex_is_multistore' => (bool) $isMultistore,
         )); 
         $output = $this->context->smarty->fetch($this->local_path . 'views/templates/admin/configure.tpl');
         return $output . $this->renderForm();
@@ -280,6 +387,20 @@ class PayFlex extends PaymentModule
                     //     'label' => $this->l('Email'),
                     // ),
                     array(
+                        'type' => 'select',
+                        'label' => $this->l('Cron Method'),
+                        'name' => 'PAYFLEX_CRON_MODE',
+                        'desc' => $this->l('Choose how pending PayFlex orders are processed. Symfony Console is recommended for PS8/PS9. Legacy HTTP URL is kept for backwards compatibility.'),
+                        'options' => array(
+                            'query' => array(
+                                array('id' => '0', 'name' => $this->l('Symfony Console Command (recommended)')),
+                                array('id' => '1', 'name' => $this->l('Legacy HTTP URL')),
+                            ),
+                            'id' => 'id',
+                            'name' => 'name',
+                        ),
+                    ),
+                    array(
                         'type' => 'text',
                         'name' => 'PAYFLEX_CLIENTID',
                         'label' => $this->l('ClientID'),
@@ -310,6 +431,7 @@ class PayFlex extends PaymentModule
             'PAYFLEX_CLIENTID' => Configuration::get('PAYFLEX_CLIENTID', null),
             'PAYFLEX_SECRET' => Configuration::get('PAYFLEX_SECRET', null),
             'PAYFLEX_WIDGET_ENABLE' => Configuration::get('PAYFLEX_WIDGET_ENABLE', null),
+            'PAYFLEX_CRON_MODE' => Configuration::get('PAYFLEX_CRON_MODE', 0),
         );
     }
 

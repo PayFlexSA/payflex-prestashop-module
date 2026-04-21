@@ -51,12 +51,37 @@
 
 <div class="panel">
   <h3><i class="icon icon-tags"></i> {l s='Information' d='Modules.Payflex.Admin'}</h3>
-  <p>
-    <strong>{l s='You have two ways to fetch data from Payflex.' d='Modules.Payflex.Admin'}</strong><br><br>
-    1. <strong>{l s='Manually:' d='Modules.Payflex.Admin'}</strong> <a href="{$payflex_cron|escape:'htmlall':'UTF-8'}" target="_blank">Click Here</a><br>
-    <br><span style="font-style: italic;">{l s='-or-' d='Modules.Payflex.Admin'}</span><br><br>
-    2. <strong>{l s='Automatically:' d='Modules.Payflex.Admin'}</strong> {l s='Ask your hosting provider to setup a "Cron job" to load the following URL at the time you would like:' d='Modules.Payflex.Admin'}
-    <a href="{$payflex_cron|escape:'htmlall':'UTF-8'}" target="_blank">{$payflex_cron|escape:'htmlall':'UTF-8'}</a><br>
-    {l s='It will automatically get data from Payflex.' d='Modules.Payflex.Admin'}
-  </p>
+  {if $payflex_cron_mode == 0}
+    <p>
+      <strong>{l s='Cron Method: Symfony Console Command (recommended)' d='Modules.Payflex.Admin'}</strong><br><br>
+      {l s='Add the following command to your system crontab to automatically process pending PayFlex orders:' d='Modules.Payflex.Admin'}
+      <br><br>
+      <code>{$payflex_console_cmd_effective|escape:'htmlall':'UTF-8'}</code>
+      <br><br>
+      {if $payflex_is_multistore}
+        {l s='Multistore is enabled. This command targets the current shop ID:' d='Modules.Payflex.Admin'} <strong>{$payflex_current_shop_id|intval}</strong>
+        <br><br>
+        {l s='Create one cron line per shop by changing the --shop-id value.' d='Modules.Payflex.Admin'}
+        <br><br>
+      {else}
+        {l s='Single-store mode detected. No shop ID is required.' d='Modules.Payflex.Admin'}
+        <br><br>
+      {/if}
+      {l s='Example crontab entry (every 15 minutes):' d='Modules.Payflex.Admin'}<br>
+      <code>*/15 * * * * {$payflex_console_cmd_effective|escape:'htmlall':'UTF-8'}</code>
+      <br><br>
+      {l s='You can also run it manually from your server\'s terminal at any time.' d='Modules.Payflex.Admin'}
+    </p>
+  {else}
+    <p>
+      <strong>{l s='Cron Method: Legacy HTTP URL' d='Modules.Payflex.Admin'}</strong><br><br>
+      {l s='This URL uses the module front controller (not direct PHP execution), which avoids hosting rules that block files under /modules/.' d='Modules.Payflex.Admin'}
+      <br><br>
+      1. <strong>{l s='Manually:' d='Modules.Payflex.Admin'}</strong> <a href="{$payflex_cron|escape:'htmlall':'UTF-8'}" target="_blank">Click Here</a><br>
+      <br><span style="font-style: italic;">{l s='-or-' d='Modules.Payflex.Admin'}</span><br><br>
+      2. <strong>{l s='Automatically:' d='Modules.Payflex.Admin'}</strong> {l s='Ask your hosting provider to setup a "Cron job" to load the following URL at the time you would like:' d='Modules.Payflex.Admin'}
+      <a href="{$payflex_cron|escape:'htmlall':'UTF-8'}" target="_blank">{$payflex_cron|escape:'htmlall':'UTF-8'}</a><br>
+      {l s='It will automatically get data from PayFlex.' d='Modules.Payflex.Admin'}
+    </p>
+  {/if}
 </div>

@@ -538,6 +538,7 @@ class ComposerStaticInit0535dc7ef08ad1e6c19fb9a861beb4d8
         'Twig_TokenStream' => __DIR__ . '/..' . '/twig/twig/lib/Twig/TokenStream.php',
         'Twig_Util_DeprecationCollector' => __DIR__ . '/..' . '/twig/twig/lib/Twig/Util/DeprecationCollector.php',
         'Twig_Util_TemplateDirIterator' => __DIR__ . '/..' . '/twig/twig/lib/Twig/Util/TemplateDirIterator.php',
+        'PayFlex\\Command\\ProcessOrdersCommand' => __DIR__ . '/../..' . '/src/Command/ProcessOrdersCommand.php',
     );
 
     public static function getInitializer(ClassLoader $loader)
