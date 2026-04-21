@@ -47,11 +47,6 @@ class PayFlexValidationModuleFrontController extends ModuleFrontController
         /**
          * Restore the context from the $cart_id & the $customer_id to process the validation properly.
          */
-        // Context::getContext()->cart = new Cart((int)$cart->$cart_id);
-        // Context::getContext()->customer = new Customer((int)$cart->$customer_id);
-        // Context::getContext()->currency = new Currency((int)$cart->id_currency);
-        // Context::getContext()->language = new Language((int)$customer->id_lang);
-
         $secure_key = Context::getContext()->customer->secure_key;
 
         if ($this->isValidOrder() === true) {
@@ -70,9 +65,15 @@ class PayFlexValidationModuleFrontController extends ModuleFrontController
         }
 
         $this->module->validateOrder(
-            $cart_id, $payment_status, $amount,
-            $module_name, $message, array(),
-            $currency_id, false, $secure_key
+            (int)$cart->id,
+            $payment_status,
+            $total,
+            $module_name,
+            $message,
+            array(),
+            $currency_id,
+            false,
+            $secure_key
         );
         Tools::redirect(
             'index.php?controller=order-confirmation&id_cart='.(int)$cart->id

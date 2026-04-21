@@ -65,6 +65,46 @@ class PayFlex extends PaymentModule
      * Don't forget to create update methods if needed:
      * http://doc.prestashop.com/display/PS16/Enabling+the+Auto-Update
      */
+    /**
+     * PS8 + PS9 compatibility: Get order ID from cart ID
+     * @param int $cart_id
+     * @return int|bool Order ID or false if not found
+     */
+    public function getOrderIdByCartId($cart_id)
+    {
+        // PS9 uses getIdByCartId, PS8 uses getOrderByCartId
+        if (method_exists('Order', 'getIdByCartId')) {
+            // PS9
+            return Order::getIdByCartId((int) $cart_id);
+        } elseif (method_exists('Order', 'getOrderByCartId')) {
+            // PS8
+            return Order::getOrderByCartId((int) $cart_id);
+        }
+        return false;
+    }
+
+    /**
+     * PS8 + PS9 compatibility: Generate cron token
+     * @return string Token (first 10 chars of hash)
+     */
+    public function generateCronToken()
+    {
+        // Use hash consistently for both generation and validation
+        $tokenValue = Tools::hash('sha256', 'payflex/cron');
+        return !empty($tokenValue) ? Tools::substr($tokenValue, 0, 10) : '';
+    }
+
+    /**
+     * PS8 + PS9 compatibility: Validate cron token
+     * @param string $token Token to validate
+     * @return bool True if token is valid
+     */
+    public function validateCronToken($token)
+    {
+        $expected = $this->generateCronToken();
+        return !empty($token) && $token === $expected;
+    }
+
     public function install()
     {
         if (extension_loaded('curl') == false) {
@@ -107,7 +147,6 @@ class PayFlex extends PaymentModule
         Configuration::deleteByName('PAYFLEX_WIDGET_ENABLE');
         Configuration::deleteByName('PAYFLEX_CLIENTID');
         Configuration::deleteByName('PAYFLEX_SECRET');
-        Configuration::deleteByName('PAYFLEX_MERCHANT_NAME');
         include dirname(__FILE__) . '/sql/uninstall.php';
         return parent::uninstall();
     }
@@ -122,9 +161,7 @@ class PayFlex extends PaymentModule
         if (((bool) Tools::isSubmit('submitPayFlexModule')) == true) {
             $this->postProcess();
         }
-        $tokenValue = Tools::hash('sha256', 'payflex/cron');
-        
-        $token = !empty($tokenValue) ? Tools::substr($tokenValue, 0, 10) : '';
+        $token = $this->generateCronToken();
 
         $store_url = $this->context->link->getBaseLink();
         
@@ -253,12 +290,7 @@ class PayFlex extends PaymentModule
                         'name' => 'PAYFLEX_SECRET',
                         'label' => $this->l('Secret'),
                         'desc' => $this->l('The Secret key as issued from PayFlex'),
-                    ),
-                    array(
-                        'type' => 'text',
-                        'name' => 'PAYFLEX_MERCHANT_NAME',
-                        'label' => $this->l('Merchant Name'),
-                    ),
+                    )
                 ),
                 'submit' => array(
                     'title' => $this->l('Save'),
@@ -278,7 +310,6 @@ class PayFlex extends PaymentModule
             'PAYFLEX_CLIENTID' => Configuration::get('PAYFLEX_CLIENTID', null),
             'PAYFLEX_SECRET' => Configuration::get('PAYFLEX_SECRET', null),
             'PAYFLEX_WIDGET_ENABLE' => Configuration::get('PAYFLEX_WIDGET_ENABLE', null),
-            'PAYFLEX_MERCHANT_NAME' => Configuration::get('PAYFLEX_MERCHANT_NAME', null),
         );
     }
 
@@ -419,7 +450,7 @@ class PayFlex extends PaymentModule
             $minimumAmount =  $configuration->minimumAmount;
             $maximumAmount = $configuration->maximumAmount;
             $price = $params['product']['price_amount'];
-            return '<script type="text/javascript" src="https://widgets.payflex.co.za/' . Configuration::get('PAYFLEX_MERCHANT_NAME') . '/payflex-widget-2.0.0.js?type=calculator&logo_type=purple&pay_type=4&min='.$minimumAmount.'&max='.$maximumAmount.'&amount=' . $price . '"></script>';
+            return '<script type="text/javascript" src="https://widgets.payflex.co.za/payflex-widget-2.0.1.js?type=calculator&logo_type=purple&pay_type=4&min='.$minimumAmount.'&max='.$maximumAmount.'&amount=' . $price . '"></script>';
         }
     }
 }

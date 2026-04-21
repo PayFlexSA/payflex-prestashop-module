@@ -111,7 +111,8 @@ class PayFlexConfirmationModuleFrontController extends ModuleFrontController
                 $payment_status,
                 $payflexOrderAmount,
                 $module_name,
-                $message, array(),
+                $message,
+                array('transaction_id' => $ppOrderId),
                 $currency_id, false,
                 $secure_key);
         } catch(Exception $e) {
@@ -119,20 +120,10 @@ class PayFlexConfirmationModuleFrontController extends ModuleFrontController
             $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
             return $this->setTemplate('error.tpl');
         }
-
-        $order_id = Order::getOrderByCartId((int)$cart->id);
-
-        try {
-            // Hack to get the transation id into the order
-            $order = new Order((int)$order_id);
-            $payments = $order->getOrderPaymentCollection();
-            $payments[0]->transaction_id = $ppOrderId;
-            $payments[0]->update();
-        } catch(Exception $e) {
-            // This is less bad than above, the order worked but we couldn't
-            // update the transation id. It'll just be harder to link the order
-            // between PP and Presta, but it can be done.
         }
+
+        $order_id = $this->module->getOrderIdByCartId((int)$cart->id);
+
         if ($order_id && ($secure_key == $customer->secure_key)) {
             /**
              * The order has been placed so we redirect the customer on the confirmation page.
@@ -145,14 +136,6 @@ class PayFlexConfirmationModuleFrontController extends ModuleFrontController
              */
             $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
             return $this->setTemplate('error.tpl');
-        }
-
-    }else{
-            /**
-             * Validation has ran already once and order exists redirect the customer to the confirmation page.
-             */
-            $module_id = $this->module->id;
-            Tools::redirect('index.php?controller=order-confirmation&id_cart='.$cart_id.'&id_module='.$module_id.'&id_order='.$order_id.'&key='.$secure_key);
         }
     }
 }

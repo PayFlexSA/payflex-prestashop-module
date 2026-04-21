@@ -34,7 +34,8 @@ include_once _PS_MODULE_DIR_ . 'PayFlex/PayFlexService.php';
 if (!Tools::isPHPCLI()) {
     include dirname(__FILE__) . '/../../init.php';
 
-    if (Tools::substr(Tools::encrypt('payflex/cron'), 0, 10) != Tools::getValue('token') || !Module::isInstalled('PayFlex')) {
+    $payflex = Module::getInstanceByName('PayFlex');
+    if (!$payflex->validateCronToken(Tools::getValue('token')) || !Module::isInstalled('PayFlex')) {
         die('Bad token');
     }
 }
@@ -76,8 +77,8 @@ if ($payflex->active) {
             $payflexApiResponse = $ppService->getTransactionStatus($ppOrderId);
             if ($payflexApiResponse) {
                 if (isset($payflexApiResponse["orderStatus"]) && $payflexApiResponse["orderStatus"] == "Approved"
-                    && $payflexApiResponse["merchantReference"] == $cartOrder['id_cart']
-                ) {
+                    && $payflexApiResponse["merchantReference"] == $cartOrder['id_cart'])
+                {
                     $cart_id = $cartOrder['id_cart'];
                     $payment_status = Configuration::get('PS_OS_PAYMENT');
                     $message = 'OrderId: ' . $ppOrderId;
@@ -90,23 +91,18 @@ if ($payflex->active) {
                             $payment_status,
                             $loadCart->getOrderTotal(),
                             $module_name,
-                            $message, array(),
+                            $message,
+                            array('transaction_id' => $ppOrderId),
                             $currency_id, false,
                             $secure_key);
                     } catch (Exception $e) {
 
                     }
-                    $order_id = Order::getOrderByCartId((int) $loadCart->id);
-                    try {
-                        $order = new Order((int) $order_id);
-                        $payments = $order->getOrderPaymentCollection();
-                        $payments[0]->transaction_id = $ppOrderId;
-                        $payments[0]->update();
-                    } catch (Exception $e) {
-                    }
+                    $order_id = $payflex->getOrderIdByCartId((int) $loadCart->id);
+                    // Transaction ID is now handled via extra_vars in validateOrder, no manual update needed
+                    $total++;
                 }
             }
-            $total++;
         }
         die('Total:-'.$total.'order fetched from Payflex');
     }else{

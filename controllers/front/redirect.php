@@ -75,20 +75,23 @@ class PayFlexRedirectModuleFrontController extends ModuleFrontController
         $products = [];
         $order->order_id = $cart->id;
         $order->total = (float)$cart->getOrderTotal(true, Cart::BOTH);
-        $order->subtotal = (float)$cart->subtotals->totals->amount;
+        
+        // Handle subtotal - use cart methods for better compatibility
+        $order->subtotal = (float)$cart->getOrderTotal(false, Cart::BOTH);
+        
         // Set billing details from the invoice variable.
         $order->payment_phone = $invoice->phone;
         $order->payment_address_1 = $invoice->address1;
         $order->payment_address_2 = $invoice->address2;
         $order->payment_city = $invoice->city;
-        $order->payment_zone = $invoice_state->name;
+        $order->payment_zone = $invoice_state && Validate::isLoadedObject($invoice_state) ? $invoice_state->name : '';
         $order->payment_postcode = $invoice->postcode;
 
-      //Set shipping details from the delivery variable.
+        //Set shipping details from the delivery variable.
         $order->shipping_address_1 = $delivery->address1;
         $order->shipping_address_2 = $delivery->address2;
         $order->shipping_city = $delivery->city;
-        $order->shipping_zone = $delivery_state->name;
+        $order->shipping_zone = $delivery_state && Validate::isLoadedObject($delivery_state) ? $delivery_state->name : '';
         $order->shipping_postcode = $delivery->postcode;
 
         $order->payment_firstname = $customer->firstname;
