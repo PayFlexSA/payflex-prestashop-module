@@ -122,12 +122,16 @@ class PayFlex extends PaymentModule
         if (((bool) Tools::isSubmit('submitPayFlexModule')) == true) {
             $this->postProcess();
         }
+        $tokenValue = Tools::hash('sha256', 'payflex/cron');
+        
+        $token = !empty($tokenValue) ? Tools::substr($tokenValue, 0, 10) : '';
+
         $store_url = $this->context->link->getBaseLink();
         
         $this->context->smarty->assign(
             array(
                 'module_dir'=> $this->_path,
-                'payflex_cron' => $store_url . 'modules/PayFlex/PayFlex-cron.php?token=' . Tools::substr(Tools::encrypt('payflex/cron'), 0, 10) . '&id_shop=' . $this->context->shop->id,
+                'payflex_cron' => $store_url . 'modules/PayFlex/PayFlex-cron.php?token=' . $token . '&id_shop=' . $this->context->shop->id,
         )); 
         $output = $this->context->smarty->fetch($this->local_path . 'views/templates/admin/configure.tpl');
         return $output . $this->renderForm();
