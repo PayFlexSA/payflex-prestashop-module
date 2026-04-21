@@ -111,12 +111,12 @@ class PayFlexService {
     $AuthURL = $this->environments[$this->env]['auth_url'];
     $Audience = $this->environments[$this->env]['auth_audience'];
 
-    $AuthBody = json_decode('{
-      "client_id":"' . $this->clientId . '",
-      "client_secret":"' . $this->secret . '",
-      "audience":"' . $Audience . '",
-      "grant_type":"client_credentials"
-    }');
+    $AuthBody = (object) array(
+      'client_id'     => $this->clientId,
+      'client_secret' => $this->secret,
+      'audience'      => $Audience,
+      'grant_type'    => 'client_credentials',
+    );
 
     $args = array(
         'method' => 'POST',
@@ -167,79 +167,64 @@ class PayFlexService {
       return $body;
   }
 
-  // PayFlexProduct[] $products
-  public function mapOrderItems($products) {
-    $items = array();
+  public function createOrderBody($order, $products, $pluginVersion = '2.1.0') {
+    $shippingAmount = !empty($order->subtotal) ? (float)$order->total - (float)$order->subtotal : 0.0;
 
-    for ($x = 0; $x < count($products); $x++) {
-      $product = $products[$x];
-      array_push($items,
-        '{ "name":"'. htmlentities( (string)substr($product->name, 0, 26) ) .'", "sku":"' . (string)substr($product->product_id, 0, 12) . '", "quantity":'. strval($product->quantity) .', "price":'. strval($product->price) .' }'
+    $ecommercePlatform = defined('_PS_VERSION_') ? 'PrestaShop ' . _PS_VERSION_ : 'PrestaShop';
+
+    $items = array();
+    foreach ($products as $product) {
+      $items[] = array(
+        'name'     => (string) substr($product->name, 0, 26),
+        'sku'      => (string) substr($product->product_id, 0, 12),
+        'quantity' => (int) $product->quantity,
+        'price'    => (float) $product->price,
       );
     }
-    return $items;
-  }
 
-  public function createOrderBody($order, $products) {
-    $items = $this->mapOrderItems($products);
+    $body = array(
+      'amount'   => (float) $order->total,
+      'consumer' => array(
+        'phoneNumber' => (string) $order->payment_phone,
+        'givenNames'  => (string) $order->payment_firstname,
+        'surname'     => (string) $order->payment_lastname,
+        'email'       => (string) $order->email,
+      ),
+      'billing' => array(
+        'addressLine1' => (string) $order->payment_address_1,
+        'addressLine2' => (string) $order->payment_address_2,
+        'city'         => (string) $order->payment_city,
+        'suburb'       => (string) $order->payment_city,
+        'state'        => (string) $order->payment_zone,
+        'postcode'     => (string) $order->payment_postcode,
+      ),
+      'shipping' => array(
+        'addressLine1' => (string) $order->shipping_address_1,
+        'addressLine2' => (string) $order->shipping_address_2,
+        'city'         => (string) $order->shipping_city,
+        'suburb'       => (string) $order->shipping_city,
+        'state'        => (string) $order->shipping_zone,
+        'postcode'     => (string) $order->shipping_postcode,
+      ),
+      'description' => 'string',
+      'items'       => $items,
+      'merchant'    => array(
+        'redirectConfirmUrl' => $order->confirm_url . '&status=confirmed',
+        'redirectCancelUrl'  => $order->cancel_url . '&status=cancelled',
+      ),
+      'merchantReference' => (string) $order->order_id,
+      'token'             => (string) $order->order_id,
+      'taxAmount'         => $shippingAmount,
+      'shippingAmount'    => $shippingAmount,
+      'merchantSystemInformation' => array(
+        'php_version'         => phpversion(),
+        'prestashop_version'  => $ecommercePlatform,
+        'plugin_version'      => $pluginVersion,
+        'platform'            => 'PrestaShop',
+      ),
+    );
 
-    $shipping_total = 0;
-    if(!empty($order->subtotal)) {
-      $shipping_total = $order->total - $order->subtotal;
-    }
-
-    $OrderBodyString = '{
-      "amount": '. $order->total .',
-      "consumer": {
-        "phoneNumber":  "'. $order->payment_phone .'",
-        "givenNames":  "'. $order->payment_firstname .'",
-        "surname":  "'. $order->payment_lastname .'",
-        "email":  "'. $order->email .'"
-      },
-      "billing": {
-        "addressLine1":"'.$order->payment_address_1.'",
-        "addressLine2": "'.$order->payment_address_2.'",
-        "city": "'.$order->payment_city.'",
-        "suburb": "'.$order->payment_city.'",
-        "state": "'.$order->payment_zone.'",
-        "postcode": "'.$order->payment_postcode.'"
-      },
-      "shipping": {
-        "addressLine1": "'. $order->shipping_address_1 .'",
-        "addressLine2": " '. $order->shipping_address_2 .'",
-        "city": "'.$order->shipping_city.'",
-        "suburb":  "'. $order->shipping_city .'",
-        "state": "'.$order->shipping_zone.'",
-        "postcode": "'. $order->shipping_postcode .'"
-      },
-      "description": "string",
-      "items": ['
-    ;
-    foreach ($items as $i=>$item) {
-      $OrderBodyString .= $item . (($i < count($items)-1) ? ',' : '');
-    }
-
-    $ecommerce_platform_string  = 'PrestaShop';
-    if(defined('_PS_VERSION_')) $ecommerce_platform_string  = 'PrestaShop ' . _PS_VERSION_;
-
-    $OrderBodyString .= '],
-      "merchant": {
-        "redirectConfirmUrl": "'. $order->confirm_url .'&status=confirmed",
-        "redirectCancelUrl": "'. $order->cancel_url .'&status=cancelled"
-      },
-      "merchantReference": "'. $order->order_id .'",
-      "token": "'. $order->order_id .'",
-      "taxAmount": '. ($order->total - $order->subtotal) .',
-      "shippingAmount":'. ($order->total - $order->subtotal) .',
-      "merchantSystemInformation": {
-        "php_version": "' . phpversion() . '",
-        "prestashop_version": "' . $ecommerce_platform_string . '",
-        "plugin_version": "2.0.1",
-        "platform": "PrestaShop"
-      }
-    }';
-
-    return $OrderBodyString;
+    return json_encode($body);
   }
   public function getTransactionStatus($partpayId)
   {
@@ -279,19 +264,29 @@ class PayFlexService {
     $order_response = $this->sendCurl($this->orderUrl(), $order_args);
     $order_body = json_decode($order_response);
     $redirect = $order_body->redirectUrl;
-    // save payflex response for future referencefrom 
-    $getPayflexRow = Db::getInstance()->executeS('select id from `' . _DB_PREFIX_ . 'PayFlex` where cart_id = '.$order->order_id);
-    if(!empty($getPayflexRow)){
-      $sql = 'UPDATE '._DB_PREFIX_.'PayFlex SET token="'.$order_body->token.'",url="'.$redirect.'",
-      expire="'.$order_body->expiryDateTime.'",partpay_id="'.$order_body->orderId.'"
-      WHERE cart_id='.$order->order_id;
-    }else{
-      $sql = '
-      INSERT INTO `' . _DB_PREFIX_ . 'PayFlex` (`token`, `url`, `expire`, `cart_id`, `partpay_id`)
-      VALUES ("' .$order_body->token . '", "' .  $redirect .'", "' .  $order_body->expiryDateTime .'", ' .  $order->order_id .', "' .  $order_body->orderId . '")';
+
+    $cartId = (int) $order->order_id;
+    $getPayflexRow = Db::getInstance()->executeS(
+      'SELECT id FROM `' . _DB_PREFIX_ . 'PayFlex` WHERE cart_id = ' . $cartId
+    );
+
+    if (!empty($getPayflexRow)) {
+      Db::getInstance()->update('PayFlex', array(
+        'token'      => $order_body->token,
+        'url'        => $redirect,
+        'expire'     => $order_body->expiryDateTime,
+        'partpay_id' => $order_body->orderId,
+      ), 'cart_id = ' . $cartId);
+    } else {
+      Db::getInstance()->insert('PayFlex', array(
+        'token'      => $order_body->token,
+        'url'        => $redirect,
+        'expire'     => $order_body->expiryDateTime,
+        'cart_id'    => $cartId,
+        'partpay_id' => $order_body->orderId,
+      ));
     }
-    Db::getInstance()->execute($sql);
-    //save payflex response for future reference
+
     return $redirect;
   }
 
@@ -326,7 +321,7 @@ class PayFlexService {
     }
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     curl_setopt($ch, CURLOPT_TIMEOUT, 60);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 1);
     curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
     curl_setopt($ch, CURLOPT_FRESH_CONNECT, 1);
 

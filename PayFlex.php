@@ -89,9 +89,7 @@ class PayFlex extends PaymentModule
      */
     public function generateCronToken()
     {
-        // Use hash consistently for both generation and validation
-        $tokenValue = Tools::hash('sha256', 'payflex/cron');
-        return !empty($tokenValue) ? Tools::substr($tokenValue, 0, 10) : '';
+        return substr(hash('sha256', 'payflex/cron'), 0, 10);
     }
 
     /**
@@ -569,7 +567,10 @@ class PayFlex extends PaymentModule
             $env = $prod ? 'production' : 'develop';
             $ppService = new PayFlexService($env, $clientId, $secret);
             $configuration = $ppService->getMerchantConfiguration();
-            $minimumAmount =  $configuration->minimumAmount;
+            if (!$configuration || !isset($configuration->minimumAmount, $configuration->maximumAmount)) {
+                return '';
+            }
+            $minimumAmount = $configuration->minimumAmount;
             $maximumAmount = $configuration->maximumAmount;
             $price = $params['product']['price_amount'];
             return '<script type="text/javascript" src="https://widgets.payflex.co.za/payflex-widget-2.0.1.js?type=calculator&logo_type=purple&pay_type=4&min='.$minimumAmount.'&max='.$maximumAmount.'&amount=' . $price . '"></script>';

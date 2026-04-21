@@ -63,7 +63,14 @@ class PayFlexConfirmationModuleFrontController extends ModuleFrontController
                 Tools::redirect('index.php?controller=order&step=1');
                 return false;
             }
-            
+
+            $cartForValidation = new Cart((int) Tools::getValue('cart_id'));
+            $cartTotal = (float) $cartForValidation->getOrderTotal(true, Cart::BOTH);
+            if ($cartTotal > 0 && abs((float) $payflexOrderAmount - $cartTotal) > 0.01) {
+                Tools::redirect('index.php?controller=order&step=1');
+                return false;
+            }
+
         // ****************** Payflex backend validations ******************
 
         $cart_id = Tools::getValue('cart_id');

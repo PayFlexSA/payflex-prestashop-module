@@ -1,0 +1,4 @@
+# Deny direct HTTP access to sensitive files
+<FilesMatch "\.(txt|log)$">
+    Require all denied
+</FilesMatch>
