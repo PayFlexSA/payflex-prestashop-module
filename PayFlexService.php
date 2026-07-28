@@ -47,6 +47,12 @@ class PayFlexService {
   public $environments = array();
   public $log;
 
+  /**
+   * Set whenever a call below returns false, so callers can log or display
+   * a reason without needing to catch an exception.
+   */
+  public $lastError = null;
+
   private $env = '';
   private $clientId = '';
   private $secret = '';
@@ -87,26 +93,33 @@ class PayFlexService {
    * $env = 'develop' or 'production'
    * $clientId = auth0 clientid
    * $secret = auth0 secret
+   * @return string|false Access token, or false on failure (see $this->lastError).
    */
   public function getAuthorizationCode()
   {
       if ($this->env != 'develop' && $this->env != 'production') {
-          throw new Exception('Bad $env parameter');
+          $this->lastError = 'Bad $env parameter';
+          return false;
       }
-        $cache_file = (defined('_PS_MODULE_DIR_') ? _PS_MODULE_DIR_ . 'payflex/' : dirname(__FILE__) . '/') . 'cache.txt';
+      $cache_file = (defined('_PS_MODULE_DIR_') ? _PS_MODULE_DIR_ . 'payflex/' : dirname(__FILE__) . '/') . 'cache.txt';
       if (file_exists($cache_file) && (filemtime($cache_file) > (time() - 60 * 1))) {
           $tokenFromCache = file_get_contents($cache_file);
-          if(empty($tokenFromCache)){
-            $tokenFromCache = $this->getTokenApiCall();
+          if (!empty($tokenFromCache)) {
+              return $tokenFromCache;
           }
-          return $tokenFromCache;
-      } else {
-          $freshToken = $this->getTokenApiCall();
-          file_put_contents($cache_file, $freshToken, LOCK_EX);
-          return $freshToken; 
       }
+
+      $freshToken = $this->getTokenApiCall();
+      if ($freshToken === false) {
+          return false;
+      }
+      file_put_contents($cache_file, $freshToken, LOCK_EX);
+      return $freshToken;
   }
 
+  /**
+   * @return string|false Access token, or false on failure (see $this->lastError).
+   */
   public function getTokenApiCall(){
     $AuthURL = $this->environments[$this->env]['auth_url'];
     $Audience = $this->environments[$this->env]['auth_audience'];
@@ -124,18 +137,16 @@ class PayFlexService {
         'body' => $AuthBody,
     );
 
-    $response_json = $this->sendCurl($AuthURL, $args);
-
-    if(!is_string($response_json)){
-        if(isset($response_json->Errors)){
-            throw new Exception($response_json->Errors);
-        }
-        throw new Exception('Error getting auth token');
+    $result = $this->sendCurl($AuthURL, $args);
+    if (!$result['success']) {
+        $this->lastError = $result['error'];
+        return false;
     }
-    
-    $response = json_decode($response_json);
-    if (json_last_error() !== JSON_ERROR_NONE) {
-        throw new Exception('Json parsing error on auth token');
+
+    $response = json_decode($result['body']);
+    if (json_last_error() !== JSON_ERROR_NONE || !isset($response->access_token)) {
+        $this->lastError = 'Error getting auth token';
+        return false;
     }
     return $response->access_token;
 
@@ -153,18 +164,32 @@ class PayFlexService {
   private function configurationUrl() {
     return $this->apiUrl() . '/configuration';
   }
+  /**
+   * @return object|false Merchant configuration, or false on failure (see $this->lastError).
+   */
   public function getMerchantConfiguration()
   {
     $access_token = $this->getAuthorizationCode();
+    if ($access_token === false) {
+        return false;
+    }
     $args = array(
         'headers' => array(
           'Content-Type' => 'application/json',
           'Authorization' => 'Bearer '. $access_token
         )
       );
-      $response = $this->sendCurl($this->configurationUrl(), $args);
-      $body = json_decode($response);
-      return $body;
+    $result = $this->sendCurl($this->configurationUrl(), $args);
+    if (!$result['success']) {
+        $this->lastError = $result['error'];
+        return false;
+    }
+    $body = json_decode($result['body']);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        $this->lastError = 'Invalid response received from Payflex configuration endpoint';
+        return false;
+    }
+    return $body;
   }
 
   public function createOrderBody($order, $products, $pluginVersion = '2.1.0') {
@@ -226,10 +251,16 @@ class PayFlexService {
 
     return json_encode($body);
   }
+  /**
+   * @return array|false Decoded transaction status, or false on failure (see $this->lastError).
+   */
   public function getTransactionStatus($partpayId)
   {
     // Get the authorization token
     $access_token = $this->getAuthorizationCode();
+    if ($access_token === false) {
+        return false;
+    }
     $order_args = array(
       'method' => 'GET',
       'headers' => array(
@@ -238,15 +269,30 @@ class PayFlexService {
       ),
       'timeout' => 30
     );
-    $order_response = $this->sendCurl($this->transactionStatusCheckUrl($partpayId), $order_args);
-    return json_decode($order_response,true);
+    $result = $this->sendCurl($this->transactionStatusCheckUrl($partpayId), $order_args);
+    if (!$result['success']) {
+        $this->lastError = $result['error'];
+        return false;
+    }
+    $order_response = json_decode($result['body'], true);
+    if (json_last_error() !== JSON_ERROR_NONE) {
+        $this->lastError = 'Invalid response received from Payflex order status endpoint';
+        return false;
+    }
+    return $order_response;
   }
   // PayFlexOrder $order,
   // PayFlexProduct[] $products
+  /**
+   * @return string|false Checkout redirect URL, or false on failure (see $this->lastError).
+   */
   public function getCheckoutUrl($order) {
 
     // Get the authorization token
     $access_token = $this->getAuthorizationCode();
+    if ($access_token === false) {
+        return false;
+    }
 
     $OrderBodyString = $this->createOrderBody($order, $order->items);
     $OrderBody = json_decode($OrderBodyString);
@@ -261,8 +307,17 @@ class PayFlexService {
       'timeout' => 30
     );
 
-    $order_response = $this->sendCurl($this->orderUrl(), $order_args);
-    $order_body = json_decode($order_response);
+    $result = $this->sendCurl($this->orderUrl(), $order_args);
+    if (!$result['success']) {
+        $this->lastError = $result['error'];
+        return false;
+    }
+
+    $order_body = json_decode($result['body']);
+    if (json_last_error() !== JSON_ERROR_NONE || empty($order_body->redirectUrl)) {
+        $this->lastError = 'Invalid response received from Payflex order endpoint';
+        return false;
+    }
     $redirect = $order_body->redirectUrl;
 
     $cartId = (int) $order->order_id;
@@ -276,6 +331,7 @@ class PayFlexService {
         'url'        => $redirect,
         'expire'     => $order_body->expiryDateTime,
         'partpay_id' => $order_body->orderId,
+        'consumed'   => 0,
       ), 'cart_id = ' . $cartId);
     } else {
       Db::getInstance()->insert('PayFlex', array(
@@ -284,6 +340,7 @@ class PayFlexService {
         'expire'     => $order_body->expiryDateTime,
         'cart_id'    => $cartId,
         'partpay_id' => $order_body->orderId,
+        'consumed'   => 0,
       ));
     }
 
@@ -303,6 +360,13 @@ class PayFlexService {
    *   }')
    * );
    */
+  /**
+   * Always returns an array with the same three keys, so callers never have
+   * to guess whether they got back a body or an error object:
+   *   'success' => bool
+   *   'body'    => string|null   raw response body, only set when success is true
+   *   'error'   => string|null   message, only set when success is false
+   */
   public function sendCurl($url, $data) {
     $ch = curl_init($url);
 
@@ -313,7 +377,6 @@ class PayFlexService {
     curl_setopt($ch, CURLOPT_HTTPHEADER, $allHeaders);
 
     if (isset($data['method']) AND $data['method'] === 'POST') {
-      // $this->log->write('POST');
       curl_setopt($ch, CURLOPT_POST, 1);
       curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data['body']));
     } else {
@@ -325,28 +388,29 @@ class PayFlexService {
     curl_setopt($ch, CURLOPT_FORBID_REUSE, 1);
     curl_setopt($ch, CURLOPT_FRESH_CONNECT, 1);
 
-    $response = curl_exec($ch);
+    $body = curl_exec($ch);
 
     if (curl_errno($ch) != CURL_OK) {
-      $response = new stdClass();
-      $response->Errors = "POST Error: " . curl_error($ch) . " URL: $url";
-    } else {
-      $info = curl_getinfo($ch);
-      if ($info['http_code'] != 200 && $info['http_code'] != 201) {
-        // $this->log->write($info);
-        $response = new stdClass();
-        if ($info['http_code'] == 401
-          || $info['http_code'] == 404
-          || $info['http_code'] == 403) {
-          $response->Errors = "Please check the API Key and Password";
-        } else {
-          $response->Errors = 'Error connecting to Payflex: ' . $info['http_code'];
-        }
-        return $response;
-      }
+      $error = 'POST Error: ' . curl_error($ch) . ' URL: ' . $url;
+      curl_close($ch);
+      return array('success' => false, 'body' => null, 'error' => $error);
     }
+
+    $info = curl_getinfo($ch);
     curl_close($ch);
-    return $response;
+
+    if ($info['http_code'] != 200 && $info['http_code'] != 201) {
+      if ($info['http_code'] == 401
+        || $info['http_code'] == 404
+        || $info['http_code'] == 403) {
+        $error = 'Please check the API Key and Password';
+      } else {
+        $error = 'Error connecting to Payflex: ' . $info['http_code'];
+      }
+      return array('success' => false, 'body' => null, 'error' => $error);
+    }
+
+    return array('success' => true, 'body' => $body, 'error' => null);
   }
 
 }

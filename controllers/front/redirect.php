@@ -50,6 +50,9 @@ class PayflexRedirectModuleFrontController extends ModuleFrontController
         $ppo = $this->toPayFlexOrder($cart, $customer);
 
         $redirectLink = $ppService->getCheckoutUrl($ppo);
+        if ($redirectLink === false) {
+            return $this->displayError('Payflex is currently unavailable. Please try again later or choose another payment method.');
+        }
         Tools::redirect($redirectLink);
     }
 

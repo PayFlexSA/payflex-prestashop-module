@@ -33,6 +33,7 @@ $sql[] = 'CREATE TABLE IF NOT EXISTS `'._DB_PREFIX_.'PayFlex` (
     `expire` varchar(255),
     `cart_id` varchar(255),
     `partpay_id` varchar(255),
+    `consumed` tinyint(1) NOT NULL DEFAULT 0,
      PRIMARY KEY  (`id`)
 ) ENGINE='._MYSQL_ENGINE_.' DEFAULT CHARSET=utf8;';
 

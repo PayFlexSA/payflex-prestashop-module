@@ -40,7 +40,7 @@ class Payflex extends PaymentModule
     {
         $this->name = 'payflex';
         $this->tab = 'payments_gateways';
-        $this->version = '2.1.0';
+        $this->version = '2.1.1';
         $this->author = 'Payflex';
         $this->need_instance = 1;
 
@@ -85,23 +85,32 @@ class Payflex extends PaymentModule
     }
 
     /**
-     * PS8 + PS9 compatibility: Generate cron token
-     * @return string Token (first 10 chars of hash)
+     * Get the cron token, generating and storing a random one the first time
+     * it is needed (covers both fresh installs and stores upgrading from a
+     * version that used the old hard-coded token).
+     * @return string
      */
     public function generateCronToken()
     {
-        return substr(hash('sha256', 'payflex/cron'), 0, 10);
+        $token = Configuration::get('PAYFLEX_CRON_TOKEN');
+        if (empty($token)) {
+            $token = bin2hex(random_bytes(20));
+            Configuration::updateValue('PAYFLEX_CRON_TOKEN', $token);
+        }
+        return $token;
     }
 
     /**
-     * PS8 + PS9 compatibility: Validate cron token
+     * Validate a cron token using a constant-time comparison.
      * @param string $token Token to validate
      * @return bool True if token is valid
      */
     public function validateCronToken($token)
     {
-        $expected = $this->generateCronToken();
-        return !empty($token) && $token === $expected;
+        if (empty($token) || !is_string($token)) {
+            return false;
+        }
+        return hash_equals($this->generateCronToken(), $token);
     }
 
     public function install()
@@ -121,6 +130,7 @@ class Payflex extends PaymentModule
 
         Configuration::updateValue('PAYFLEX_LIVE_MODE', false);
         Configuration::updateValue('PAYFLEX_CRON_MODE', 0); // 0 = Symfony console (new installs default)
+        Configuration::updateValue('PAYFLEX_CRON_TOKEN', bin2hex(random_bytes(20)));
 
         include dirname(__FILE__) . '/sql/install.php';
 
@@ -280,10 +290,9 @@ class Payflex extends PaymentModule
         $sql = '
         SELECT c.id_cart, c.id_lang, cu.id_customer, c.id_shop, cu.firstname, cu.lastname, cu.email,pf.*, c.secure_key
         FROM ' . _DB_PREFIX_ . 'cart c
+        INNER JOIN ' . _DB_PREFIX_ . 'customer cu ON (cu.id_customer = c.id_customer)
+        INNER JOIN ' . _DB_PREFIX_ . 'PayFlex pf ON (pf.cart_id = c.id_cart)
         LEFT JOIN ' . _DB_PREFIX_ . 'orders o ON (o.id_cart = c.id_cart)
-        RIGHT JOIN ' . _DB_PREFIX_ . 'customer cu ON (cu.id_customer = c.id_customer)
-        RIGHT JOIN ' . _DB_PREFIX_ . 'cart_product cp ON (cp.id_cart = c.id_cart)
-        RIGHT JOIN ' . _DB_PREFIX_ . 'PayFlex pf ON (pf.cart_id = c.id_cart)
         WHERE DATE_SUB(CURDATE(),INTERVAL 2 DAY) <= c.date_add AND o.id_order IS NULL
         AND c.id_shop = ' . (int) $id_shop;
         $sql .= Shop::addSqlRestriction(Shop::SHARE_CUSTOMER, 'c');
@@ -310,6 +319,18 @@ class Payflex extends PaymentModule
                         $message = 'OrderId: ' . $ppOrderId;
                         $secure_key = $cartOrder['secure_key'];
                         $loadCart = new Cart((int) $cart_id);
+
+                        // The cart stays editable until an order exists, so compare against
+                        // the amount Payflex actually approved, not the live cart total.
+                        $payflexOrderAmount = isset($payflexApiResponse['amount']) ? $payflexApiResponse['amount'] : 0;
+                        $cartTotal = (float) $loadCart->getOrderTotal(true, Cart::BOTH);
+                        if (abs((float) $payflexOrderAmount - $cartTotal) > 0.01) {
+                            PrestaShopLogger::addLog(
+                                sprintf('Payflex cron: approved amount for cart %d does not match the current cart total, skipping', (int) $cart_id),
+                                3
+                            );
+                            continue;
+                        }
 
                         // In CLI context there may be no active currency in Context.
                         $currency_id = (int) $loadCart->id_currency;
@@ -364,6 +385,7 @@ class Payflex extends PaymentModule
         Configuration::deleteByName('PAYFLEX_CLIENTID');
         Configuration::deleteByName('PAYFLEX_SECRET');
         Configuration::deleteByName('PAYFLEX_CRON_MODE');
+        Configuration::deleteByName('PAYFLEX_CRON_TOKEN');
         foreach (\PayFlex\Updater::configurationKeys() as $updateKey) {
             Configuration::deleteByName($updateKey);
         }
@@ -450,6 +472,8 @@ class Payflex extends PaymentModule
                 'payflex_latest_version' => isset($latestRelease['version']) ? $latestRelease['version'] : '',
                 'payflex_latest_notes_url' => isset($latestRelease['notes_url']) ? $latestRelease['notes_url'] : '',
                 'payflex_latest_has_package' => !empty($latestRelease['download_url']),
+                'payflex_composer_managed' => $updater->isComposerManaged(),
+                'payflex_composer_command' => $updater->getComposerCommand(),
                 'payflex_update_action' => $this->context->link->getAdminLink('AdminModules', false)
                     . '&configure=' . $this->name
                     . '&tab_module=' . $this->tab
@@ -741,20 +765,27 @@ class Payflex extends PaymentModule
    
     public function hookDisplayProductAdditionalInfo($params)
     {
-        if (Configuration::get('PAYFLEX_WIDGET_ENABLE')) {
-            $prod = Configuration::get('PAYFLEX_PRODUCTION', false);
-            $clientId = Configuration::get('PAYFLEX_CLIENTID', null);
-            $secret = Configuration::get('PAYFLEX_SECRET', null);
-            $env = $prod ? 'production' : 'develop';
-            $ppService = new PayFlexService($env, $clientId, $secret);
-            $configuration = $ppService->getMerchantConfiguration();
-            if (!$configuration || !isset($configuration->minimumAmount, $configuration->maximumAmount)) {
-                return '';
-            }
-            $minimumAmount = $configuration->minimumAmount;
-            $maximumAmount = $configuration->maximumAmount;
-            $price = $params['product']['price_amount'];
-            return '<script type="text/javascript" src="https://widgets.payflex.co.za/payflex-widget-2.0.1.js?type=calculator&logo_type=purple&pay_type=4&min='.$minimumAmount.'&max='.$maximumAmount.'&amount=' . $price . '"></script>';
+        if (!Configuration::get('PAYFLEX_WIDGET_ENABLE')) {
+            return '';
         }
+
+        $clientId = Configuration::get('PAYFLEX_CLIENTID', null);
+        $secret = Configuration::get('PAYFLEX_SECRET', null);
+        if (empty($clientId) || empty($secret)) {
+            return '';
+        }
+
+        $prod = Configuration::get('PAYFLEX_PRODUCTION', false);
+        $env = $prod ? 'production' : 'develop';
+        $ppService = new PayFlexService($env, $clientId, $secret);
+        $configuration = $ppService->getMerchantConfiguration();
+        if (!$configuration || !isset($configuration->minimumAmount, $configuration->maximumAmount)) {
+            return '';
+        }
+
+        $minimumAmount = $configuration->minimumAmount;
+        $maximumAmount = $configuration->maximumAmount;
+        $price = $params['product']['price_amount'];
+        return '<script type="text/javascript" src="https://widgets.payflex.co.za/payflex-widget-2.0.1.js?type=calculator&logo_type=purple&pay_type=4&min='.urlencode($minimumAmount).'&max='.urlencode($maximumAmount).'&amount=' . urlencode($price) . '"></script>';
     }
 }

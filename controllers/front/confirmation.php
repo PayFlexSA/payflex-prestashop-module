@@ -55,28 +55,56 @@ class PayflexConfirmationModuleFrontController extends ModuleFrontController
             $env = $prod ? 'production' : 'develop';
             $ppService = new PayFlexService($env, $clientId, $secret);
             $payflexApiResponse = $ppService->getTransactionStatus($ppOrderId);
+
+            if ($payflexApiResponse === false) {
+                Tools::redirect('index.php?controller=order&step=1');
+                return false;
+            }
+
             $payflexOrderAmount  = isset($payflexApiResponse['amount']) ? $payflexApiResponse['amount'] : 0;
             $payflexOrderStatus = isset($payflexApiResponse['orderStatus']) ? $payflexApiResponse['orderStatus'] : '';
-            $payflexOrderID = isset($payflexApiResponse['orderId']) ? $payflexApiResponse['orderId'] : ''; 
-            
+            $payflexOrderID = isset($payflexApiResponse['orderId']) ? $payflexApiResponse['orderId'] : '';
+            $payflexMerchantReference = isset($payflexApiResponse['merchantReference']) ? $payflexApiResponse['merchantReference'] : '';
+
+            $cart_id = (int) Tools::getValue('cart_id');
+
             if($payflexOrderStatus  != 'Approved' || $ppOrderId != $payflexOrderID) {
                 Tools::redirect('index.php?controller=order&step=1');
                 return false;
             }
 
-            $cartForValidation = new Cart((int) Tools::getValue('cart_id'));
+            // The approved Payflex order must belong to this cart. Without this check,
+            // an orderId approved for one cart could be replayed against another cart.
+            if ((string) $payflexMerchantReference !== (string) $cart_id) {
+                Tools::redirect('index.php?controller=order&step=1');
+                return false;
+            }
+
+            $cartForValidation = new Cart($cart_id);
             $cartTotal = (float) $cartForValidation->getOrderTotal(true, Cart::BOTH);
-            if ($cartTotal > 0 && abs((float) $payflexOrderAmount - $cartTotal) > 0.01) {
+            if (abs((float) $payflexOrderAmount - $cartTotal) > 0.01) {
+                Tools::redirect('index.php?controller=order&step=1');
+                return false;
+            }
+
+            // Flip the row to consumed only if it is still unconsumed, so a replayed
+            // callback for the same orderId can only ever validate one order.
+            Db::getInstance()->execute(
+                'UPDATE `' . _DB_PREFIX_ . 'PayFlex` SET consumed = 1
+                 WHERE cart_id = ' . $cart_id . '
+                 AND partpay_id = \'' . pSQL($ppOrderId) . '\'
+                 AND consumed = 0'
+            );
+            if (Db::getInstance()->Affected_Rows() <= 0) {
                 Tools::redirect('index.php?controller=order&step=1');
                 return false;
             }
 
         // ****************** Payflex backend validations ******************
 
-        $cart_id = Tools::getValue('cart_id');
         $secure_key = Tools::getValue('secure_key');
 
-        $cart = new Cart((int)$cart_id);
+        $cart = new Cart($cart_id);
         $customer = new Customer((int)$cart->id_customer);
 
         if($secure_key != $customer->secure_key) {

@@ -40,6 +40,13 @@ class Updater
     const REPO_OWNER = 'PayFlexSA';
     const REPO_NAME = 'payflex-prestashop-module';
 
+    /** Packagist package name, used to recognise a Composer-managed install. */
+    const COMPOSER_PACKAGE = 'payflex/prestashop-gateway';
+
+    /** Install methods returned by {@see getInstallMethod()}. */
+    const METHOD_MANUAL = 'manual';
+    const METHOD_COMPOSER = 'composer';
+
     /** Minimum time between remote version checks (seconds). */
     const CHECK_INTERVAL = 43200; // 12 hours
 
@@ -50,9 +57,126 @@ class Updater
     /** @var Module */
     protected $module;
 
+    /** @var string|null Memoised result of detectInstallMethod(). */
+    protected $installMethod;
+
     public function __construct(Module $module)
     {
         $this->module = $module;
+    }
+
+    /**
+     * How this copy of the module got onto the server.
+     *
+     * @return string One of METHOD_COMPOSER or METHOD_MANUAL.
+     */
+    public function getInstallMethod()
+    {
+        if ($this->installMethod === null) {
+            $this->installMethod = $this->detectInstallMethod();
+        }
+
+        return $this->installMethod;
+    }
+
+    /**
+     * @return bool True when Composer owns these files and must do the updating.
+     */
+    public function isComposerManaged()
+    {
+        return $this->getInstallMethod() === self::METHOD_COMPOSER;
+    }
+
+    /**
+     * The command a merchant should run to update a Composer-managed install.
+     *
+     * @return string
+     */
+    public function getComposerCommand()
+    {
+        return 'composer update ' . self::COMPOSER_PACKAGE;
+    }
+
+    /**
+     * Decide whether Composer installed this module.
+     *
+     * The only trustworthy evidence is PrestaShop's root vendor/composer/installed.json:
+     * the module ships its own composer.json inside every release ZIP, so the
+     * presence of that file says nothing about how the module was installed.
+     * Composer 2 also records where it put each package, which we verify points
+     * at *this* directory - a Composer-managed copy somewhere else must not make
+     * a hand-uploaded copy look managed.
+     *
+     * @return string
+     */
+    protected function detectInstallMethod()
+    {
+        $moduleDir = $this->canonicalise(_PS_MODULE_DIR_ . $this->module->name);
+        if ($moduleDir === null) {
+            return self::METHOD_MANUAL;
+        }
+
+        $root = defined('_PS_ROOT_DIR_')
+            ? _PS_ROOT_DIR_
+            : dirname(rtrim(_PS_MODULE_DIR_, '/\\'));
+        $installedFile = rtrim($root, '/\\') . '/vendor/composer/installed.json';
+
+        if (!is_file($installedFile) || !is_readable($installedFile)) {
+            return self::METHOD_MANUAL;
+        }
+
+        $decoded = json_decode((string) file_get_contents($installedFile), true);
+        if (!is_array($decoded)) {
+            return self::METHOD_MANUAL;
+        }
+
+        // Composer 2 wraps the list in a "packages" key; Composer 1 is a flat array.
+        $packages = isset($decoded['packages']) && is_array($decoded['packages'])
+            ? $decoded['packages']
+            : $decoded;
+
+        foreach ($packages as $package) {
+            if (!is_array($package) || empty($package['name'])) {
+                continue;
+            }
+            if (strtolower((string) $package['name']) !== self::COMPOSER_PACKAGE) {
+                continue;
+            }
+
+            if (isset($package['install-path'])) {
+                // Recorded relative to vendor/composer/.
+                $installPath = $this->canonicalise(
+                    dirname($installedFile) . '/' . $package['install-path']
+                );
+
+                return ($installPath !== null && $installPath === $moduleDir)
+                    ? self::METHOD_COMPOSER
+                    : self::METHOD_MANUAL;
+            }
+
+            // Composer 1 records no path; the entry existing at all is the best
+            // signal available.
+            return self::METHOD_COMPOSER;
+        }
+
+        return self::METHOD_MANUAL;
+    }
+
+    /**
+     * Resolve a path to a comparable absolute form, or null if it does not exist.
+     *
+     * @param string $path
+     *
+     * @return string|null
+     */
+    protected function canonicalise($path)
+    {
+        $resolved = @realpath($path);
+        if ($resolved === false) {
+            return null;
+        }
+
+        return rtrim(str_replace('\\', '/', $resolved), '/');
     }
 
     /**
@@ -181,10 +305,21 @@ class Updater
      * next admin page load once the on-disk version is higher than the version
      * recorded in the database, so this method only replaces the files.
      *
+     * Refuses to run on a Composer-managed install: overwriting those files in
+     * place would leave composer.lock describing a version that is no longer on
+     * disk, and the next `composer install` would silently revert the update.
+     *
      * @return array{success:bool,message:string} Human-readable result.
      */
     public function applyUpdate()
     {
+        if ($this->isComposerManaged()) {
+            return $this->result(false, sprintf(
+                $this->trans('This module is managed by Composer, so it cannot be updated from here. Run "%s" from your PrestaShop root instead.'),
+                $this->getComposerCommand()
+            ));
+        }
+
         if (!$this->isUpdateAvailable(true)) {
             return $this->result(false, $this->trans('You are already running the latest version.'));
         }

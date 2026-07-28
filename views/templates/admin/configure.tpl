@@ -55,16 +55,23 @@
 					&nbsp;<a href="{$payflex_latest_notes_url|escape:'html':'UTF-8'}" target="_blank" rel="noopener noreferrer">{l s='View the release notes' d='Modules.Payflex.Admin'}</a>.
 				{/if}
 			</p>
-			<form method="post" action="{$payflex_update_action|escape:'html':'UTF-8'}" style="display:inline-block; margin-right:10px;">
-				{if $payflex_latest_has_package}
-					<button type="submit" name="submitPayflexUpdate" class="btn btn-primary"
-						onclick="return confirm('{l s='Download and install the new version now? Your settings and orders are kept.' d='Modules.Payflex.Admin' js=1}');">
-						<i class="icon icon-download"></i> {l s='Update now' d='Modules.Payflex.Admin'}
-					</button>
-				{else}
-					<span class="text-muted">{l s='Automatic download is unavailable for this release. Please update manually from the release page.' d='Modules.Payflex.Admin'}</span>
-				{/if}
-			</form>
+			{if $payflex_composer_managed}
+				<p>
+					{l s='This module is managed by Composer. Update it from your PrestaShop root so that composer.lock stays in sync:' d='Modules.Payflex.Admin'}
+				</p>
+				<pre style="margin-bottom:0;">{$payflex_composer_command|escape:'html':'UTF-8'}</pre>
+			{else}
+				<form method="post" action="{$payflex_update_action|escape:'html':'UTF-8'}" style="display:inline-block; margin-right:10px;">
+					{if $payflex_latest_has_package}
+						<button type="submit" name="submitPayflexUpdate" class="btn btn-primary"
+							onclick="return confirm('{l s='Download and install the new version now? Your settings and orders are kept.' d='Modules.Payflex.Admin' js=1}');">
+							<i class="icon icon-download"></i> {l s='Update now' d='Modules.Payflex.Admin'}
+						</button>
+					{else}
+						<span class="text-muted">{l s='Automatic download is unavailable for this release. Please update manually from the release page.' d='Modules.Payflex.Admin'}</span>
+					{/if}
+				</form>
+			{/if}
 		</div>
 	{else}
 		<p class="text-muted">{l s='You are running the latest version.' d='Modules.Payflex.Admin'}</p>
