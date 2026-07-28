@@ -24,7 +24,7 @@
 *  International Registered Trademark & Property of PrestaShop SA
 */
 
-class PayFlexConfirmationModuleFrontController extends ModuleFrontController
+class PayflexConfirmationModuleFrontController extends ModuleFrontController
 {
     public function postProcess()
     {

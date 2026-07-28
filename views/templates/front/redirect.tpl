@@ -24,22 +24,22 @@
 *}
 
 <div>
-	<h3>{l s='Redirect your customer' mod='PayFlex'}:</h3>
+	<h3>{l s='Redirect your customer' mod='payflex'}:</h3>
 	<ul class="alert alert-info">
-			<li>{l s='This action should be used to redirect your customer to the website of your payment processor' mod='PayFlex'}.</li>
+			<li>{l s='This action should be used to redirect your customer to the website of your payment processor' mod='payflex'}.</li>
 	</ul>
 	
 	<div class="alert alert-warning">
-		{l s='You can redirect your customer with an error message' mod='PayFlex'}:
-		<a href="{$link->getModuleLink('PayFlex', 'redirect', ['action' => 'error'], true)|escape:'htmlall':'UTF-8'}" title="{l s='Look at the error' mod='PayFlex'}">
-			<strong>{l s='Look at the error message' mod='PayFlex'}</strong>
+		{l s='You can redirect your customer with an error message' mod='payflex'}:
+		<a href="{$link->getModuleLink('payflex', 'redirect', ['action' => 'error'], true)|escape:'htmlall':'UTF-8'}" title="{l s='Look at the error' mod='payflex'}">
+			<strong>{l s='Look at the error message' mod='payflex'}</strong>
 		</a>
 	</div>
 	
 	<div class="alert alert-success">
-		{l s='You can also redirect your customer to the confirmation page' mod='PayFlex'}:
-		<a href="{$link->getModuleLink('PayFlex', 'confirmation', ['cart_id' => $cart_id, 'secure_key' => $secure_key], true)|escape:'htmlall':'UTF-8'}" title="{l s='Confirm' mod='PayFlex'}">
-			<strong>{l s='Go to the confirmation page' mod='PayFlex'}</strong>
+		{l s='You can also redirect your customer to the confirmation page' mod='payflex'}:
+		<a href="{$link->getModuleLink('payflex', 'confirmation', ['cart_id' => $cart_id, 'secure_key' => $secure_key], true)|escape:'htmlall':'UTF-8'}" title="{l s='Confirm' mod='payflex'}">
+			<strong>{l s='Go to the confirmation page' mod='payflex'}</strong>
 		</a>
 	</div>
 </div>

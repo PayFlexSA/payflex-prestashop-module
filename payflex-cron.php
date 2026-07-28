@@ -30,18 +30,18 @@
  * (payflex:process-orders) is preferred and can be selected in the module settings.
  */
 include dirname(__FILE__) . '/../../config/config.inc.php';
-include_once _PS_MODULE_DIR_ . 'PayFlex/PayFlexService.php';
+include_once _PS_MODULE_DIR_ . 'payflex/PayFlexService.php';
 
 /* Check security token */
 if (!Tools::isPHPCLI()) {
     include dirname(__FILE__) . '/../../init.php';
 
-    $payflex = Module::getInstanceByName('PayFlex');
-    if (!$payflex->validateCronToken(Tools::getValue('token')) || !Module::isInstalled('PayFlex')) {
+    $payflex = Module::getInstanceByName('payflex');
+    if (!$payflex->validateCronToken(Tools::getValue('token')) || !Module::isInstalled('payflex')) {
         die('Bad token');
     }
 }
-$module_name = 'PayFlex';
+$module_name = 'payflex';
 $payflex = Module::getInstanceByName($module_name);
 
 /* Check if the module is enabled */
@@ -63,7 +63,7 @@ if ($payflex->active) {
     $total = $payflex->processOrders($id_shop);
 
     if ($total > 0) {
-        die('Total: ' . $total . ' order(s) fetched from PayFlex');
+        die('Total: ' . $total . ' order(s) fetched from Payflex');
     } else {
         die('No Data to Fetch');
     }

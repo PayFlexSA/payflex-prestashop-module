@@ -8,4 +8,5 @@ $baseDir = dirname($vendorDir);
 return array(
     'Composer\\InstalledVersions' => $vendorDir . '/composer/InstalledVersions.php',
     'PayFlex\\Command\\ProcessOrdersCommand' => $baseDir . '/src/Command/ProcessOrdersCommand.php',
+    'PayFlex\\Updater' => $baseDir . '/src/Updater.php',
 );

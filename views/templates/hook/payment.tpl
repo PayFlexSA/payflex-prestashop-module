@@ -25,17 +25,17 @@
 
 <div class="row">
 	<div class="col-xs-12 col-md-6">
-		<p class="payment_module" id="PayFlex_payment_button">
+		<p class="payment_module" id="payflex_payment_button">
 			<h1>HELLO</h1>
 			{if $cart->getOrderTotal() < 2}
 				<a href="">
-					<img src="{$domain|cat:$payment_button|escape:'html':'UTF-8'}" alt="{l s='Pay with my payment module' mod='PayFlex'}" />
-					{l s='Minimum amount required in order to pay with my payment module:' mod='PayFlex'} {convertPrice price=2}
+					<img src="{$domain|cat:$payment_button|escape:'html':'UTF-8'}" alt="{l s='Pay with my payment module' mod='payflex'}" />
+					{l s='Minimum amount required in order to pay with my payment module:' mod='payflex'} {convertPrice price=2}
 				</a>
 			{else}
-				<a href="{$link->getModuleLink('PayFlex', 'redirect', array(), true)|escape:'htmlall':'UTF-8'}" title="{l s='Pay with my payment module' mod='PayFlex'}">
-					<img src="{$module_dir|escape:'htmlall':'UTF-8'}/logo.png" alt="{l s='Pay with my payment module' mod='PayFlex'}" width="32" height="32" />
-					{l s='Pay with my payment module' mod='PayFlex'}
+				<a href="{$link->getModuleLink('payflex', 'redirect', array(), true)|escape:'htmlall':'UTF-8'}" title="{l s='Pay with my payment module' mod='payflex'}">
+					<img src="{$module_dir|escape:'htmlall':'UTF-8'}/logo.png" alt="{l s='Pay with my payment module' mod='payflex'}" width="32" height="32" />
+					{l s='Pay with my payment module' mod='payflex'}
 				</a>
 			{/if}
 		</p>

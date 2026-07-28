@@ -24,7 +24,7 @@
  * International Registered Trademark & Property of PrestaShop SA
  */
 
-class PayFlexCronModuleFrontController extends ModuleFrontController
+class PayflexCronModuleFrontController extends ModuleFrontController
 {
     public $auth = false;
     public $guestAllowed = true;
@@ -61,7 +61,7 @@ class PayFlexCronModuleFrontController extends ModuleFrontController
         $total = (int) $this->module->processOrders($idShop);
 
         if ($total > 0) {
-            die('Total: ' . $total . ' order(s) fetched from PayFlex');
+            die('Total: ' . $total . ' order(s) fetched from Payflex');
         }
 
         die('No Data to Fetch');

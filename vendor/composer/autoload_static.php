@@ -23,6 +23,7 @@ class ComposerStaticInit0535dc7ef08ad1e6c19fb9a861beb4d8
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
         'PayFlex\\Command\\ProcessOrdersCommand' => __DIR__ . '/../..' . '/src/Command/ProcessOrdersCommand.php',
+        'PayFlex\\Updater' => __DIR__ . '/../..' . '/src/Updater.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

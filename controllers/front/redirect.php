@@ -24,9 +24,9 @@
 *  International Registered Trademark & Property of PrestaShop SA
 */
 
-include_once(_PS_MODULE_DIR_.'PayFlex/PayFlexService.php');
+include_once(_PS_MODULE_DIR_.'payflex/PayFlexService.php');
 
-class PayFlexRedirectModuleFrontController extends ModuleFrontController
+class PayflexRedirectModuleFrontController extends ModuleFrontController
 {
     /**
      * Do whatever you have to before redirecting the customer on the website of your payment processor.
@@ -35,7 +35,7 @@ class PayFlexRedirectModuleFrontController extends ModuleFrontController
     {
         $live = Configuration::get('PAYFLEX_LIVE_MODE', true);
         if($live == false) {
-            return $this->displayError('PayFlex is not set to live');
+            return $this->displayError('Payflex is not set to live');
         }
         $prod = Configuration::get('PAYFLEX_PRODUCTION', false);
         $clientId = Configuration::get('PAYFLEX_CLIENTID', null);
@@ -55,7 +55,7 @@ class PayFlexRedirectModuleFrontController extends ModuleFrontController
 
     private function toPayFlexOrder($cart, $customer) {
         $link = Context::getContext()->link->getModuleLink(
-            'PayFlex',
+            'payflex',
             'confirmation',
             ['cart_id' => $cart->id,
             'secure_key' => $cart->secure_key],

@@ -54,7 +54,7 @@
   {if $payflex_cron_mode == 0}
     <p>
       <strong>{l s='Cron Method: Symfony Console Command (recommended)' d='Modules.Payflex.Admin'}</strong><br><br>
-      {l s='Add the following command to your system crontab to automatically process pending PayFlex orders:' d='Modules.Payflex.Admin'}
+      {l s='Add the following command to your system crontab to automatically process pending Payflex orders:' d='Modules.Payflex.Admin'}
       <br><br>
       <code>{$payflex_console_cmd_effective|escape:'htmlall':'UTF-8'}</code>
       <br><br>
@@ -81,7 +81,7 @@
       <br><span style="font-style: italic;">{l s='-or-' d='Modules.Payflex.Admin'}</span><br><br>
       2. <strong>{l s='Automatically:' d='Modules.Payflex.Admin'}</strong> {l s='Ask your hosting provider to setup a "Cron job" to load the following URL at the time you would like:' d='Modules.Payflex.Admin'}
       <a href="{$payflex_cron|escape:'htmlall':'UTF-8'}" target="_blank">{$payflex_cron|escape:'htmlall':'UTF-8'}</a><br>
-      {l s='It will automatically get data from PayFlex.' d='Modules.Payflex.Admin'}
+      {l s='It will automatically get data from Payflex.' d='Modules.Payflex.Admin'}
     </p>
   {/if}
 </div>

@@ -25,22 +25,23 @@
  */
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
-include_once(_PS_MODULE_DIR_.'PayFlex/PayFlexService.php');
+include_once(_PS_MODULE_DIR_.'payflex/PayFlexService.php');
+require_once(_PS_MODULE_DIR_.'payflex/src/Updater.php');
 
 if (!defined('_PS_VERSION_')) {
     exit;
 }
 
-class PayFlex extends PaymentModule
+class Payflex extends PaymentModule
 {
     protected $config_form = false;
 
     public function __construct()
     {
-        $this->name = 'PayFlex';
+        $this->name = 'payflex';
         $this->tab = 'payments_gateways';
         $this->version = '2.1.0';
-        $this->author = 'PayFlex';
+        $this->author = 'Payflex';
         $this->need_instance = 1;
 
         /**
@@ -50,10 +51,10 @@ class PayFlex extends PaymentModule
 
         parent::__construct();
 
-        $this->displayName = $this->l('PayFlex');
-        $this->description = $this->l('PayFlex - Flex the way you pay.');
+        $this->displayName = $this->l('Payflex');
+        $this->description = $this->l('Payflex - Flex the way you pay.');
 
-        $this->confirmUninstall = $this->l('Are you sure you want to uninstall the PayFlex module?');
+        $this->confirmUninstall = $this->l('Are you sure you want to uninstall the Payflex module?');
 
         // $this->limited_countries = array('UK');
         // $this->limited_currencies = array('NZ');
@@ -123,7 +124,7 @@ class PayFlex extends PaymentModule
 
         include dirname(__FILE__) . '/sql/install.php';
 
-        return parent::install() &&
+        $installed = parent::install() &&
         $this->registerHook('header') &&
         $this->registerHook('displayBackOfficeHeader') &&
         $this->registerHook('payment') &&
@@ -135,10 +136,142 @@ class PayFlex extends PaymentModule
         $this->registerHook('displayPayment') &&
         $this->registerHook('displayProductButtons') &&
         $this->registerHook('displayProductAdditionalInfo');
+
+        // Once this install has succeeded, clean up any earlier copy of the
+        // module that a merchant may have left in place (see hasLegacyModule()).
+        if ($installed && $this->hasLegacyModule()) {
+            $this->removeLegacyModule();
+        }
+
+        return $installed;
     }
+
+    /**
+     * Name of the earlier, differently-cased copy of this module.
+     */
+    const LEGACY_MODULE_NAME = 'PayFlex';
+
+    /**
+     * Detect whether an earlier copy of this module is still present, either as
+     * leftover files on disk or as a separate module record in the database.
+     *
+     * The comparison is deliberately conservative: it never treats this module's
+     * own directory or record as "legacy", so it is safe on both case-sensitive
+     * (Linux) and case-insensitive (macOS/Windows) filesystems, where
+     * modules/PayFlex and modules/payflex may resolve to the same path.
+     *
+     * @return bool
+     */
+    public function hasLegacyModule()
+    {
+        return $this->getLegacyModuleDir() !== null || $this->getLegacyModuleId() > 0;
+    }
+
+    /**
+     * Absolute path of a leftover legacy module directory that is genuinely
+     * distinct from this module's own directory, or null if none exists.
+     *
+     * @return string|null
+     */
+    protected function getLegacyModuleDir()
+    {
+        $legacyDir = _PS_MODULE_DIR_ . self::LEGACY_MODULE_NAME;
+        $legacyMain = $legacyDir . '/' . self::LEGACY_MODULE_NAME . '.php';
+
+        if (!is_dir($legacyDir) || !file_exists($legacyMain)) {
+            return null;
+        }
+
+        // realpath() collapses case on case-insensitive filesystems, so if the
+        // legacy folder resolves to our own directory we must not treat it as
+        // legacy (deleting it would delete this module).
+        $legacyReal = realpath($legacyDir);
+        $selfReal = realpath(_PS_MODULE_DIR_ . $this->name);
+        if ($legacyReal !== false && $selfReal !== false && $legacyReal === $selfReal) {
+            return null;
+        }
+
+        return $legacyDir;
+    }
+
+    /**
+     * id_module of a separate database record under the legacy name, or 0 if the
+     * only match is this module's own record (case-insensitive collation) or none.
+     *
+     * @return int
+     */
+    protected function getLegacyModuleId()
+    {
+        $legacyId = (int) Db::getInstance()->getValue(
+            'SELECT id_module FROM `' . _DB_PREFIX_ . 'module`
+             WHERE name = \'' . pSQL(self::LEGACY_MODULE_NAME) . '\'
+             AND id_module <> ' . (int) $this->id
+        );
+
+        return $legacyId > 0 ? $legacyId : 0;
+    }
+
+    /**
+     * Remove an earlier copy detected by hasLegacyModule(): uninstall a separate
+     * database record and delete leftover files on disk. Never touches this
+     * module's own record or directory. Failures are logged, not fatal.
+     *
+     * @return array List of the parts that were removed ('record', 'files').
+     */
+    public function removeLegacyModule()
+    {
+        $removed = array();
+
+        $legacyId = $this->getLegacyModuleId();
+        if ($legacyId > 0) {
+            try {
+                $legacy = Module::getInstanceByName(self::LEGACY_MODULE_NAME);
+                if ($legacy && (int) $legacy->id === $legacyId && (int) $legacy->id !== (int) $this->id) {
+                    $legacy->uninstall();
+                } else {
+                    // Record lingers but its files are gone: drop it directly.
+                    Db::getInstance()->delete('hook_module', 'id_module = ' . (int) $legacyId);
+                    Db::getInstance()->delete('module', 'id_module = ' . (int) $legacyId);
+                }
+                $removed[] = 'record';
+            } catch (Throwable $e) {
+                PrestaShopLogger::addLog('payflex: could not remove previous module record (' . $e->getMessage() . ')', 2);
+            }
+        }
+
+        $legacyDir = $this->getLegacyModuleDir();
+        if ($legacyDir !== null) {
+            try {
+                if (Tools::deleteDirectory($legacyDir)) {
+                    $removed[] = 'files';
+                }
+            } catch (Throwable $e) {
+                PrestaShopLogger::addLog('payflex: could not remove previous module files (' . $e->getMessage() . ')', 2);
+            }
+        }
+
+        return $removed;
+    }
+    /** @var \PayFlex\Updater|null */
+    protected $updater;
+
+    /**
+     * Lazily build the helper that checks GitHub for newer releases and applies them.
+     *
+     * @return \PayFlex\Updater
+     */
+    public function getUpdater()
+    {
+        if ($this->updater === null) {
+            $this->updater = new \PayFlex\Updater($this);
+        }
+
+        return $this->updater;
+    }
+
     public function processOrders($id_shop = 0)
     {
-        include_once _PS_MODULE_DIR_ . 'PayFlex/PayFlexService.php';
+        include_once _PS_MODULE_DIR_ . 'payflex/PayFlexService.php';
 
         if (!$id_shop) {
             $id_shop = (int) Configuration::get('PS_SHOP_DEFAULT');
@@ -161,7 +294,7 @@ class PayFlex extends PaymentModule
         $secret = Configuration::get('PAYFLEX_SECRET', null);
         $env = $prod ? 'production' : 'develop';
         $ppService = new PayFlexService($env, $clientId, $secret);
-        $module_name = 'PayFlex';
+        $module_name = 'payflex';
         $total = 0;
 
         if (!empty($carts)) {
@@ -212,7 +345,7 @@ class PayFlex extends PaymentModule
                         } catch (Throwable $e) {
                             // Continue processing remaining orders, but keep a debug trace.
                             PrestaShopLogger::addLog(
-                                sprintf('PayFlex cron: failed to validate cart %d (%s)', (int) $cart_id, $e->getMessage()),
+                                sprintf('Payflex cron: failed to validate cart %d (%s)', (int) $cart_id, $e->getMessage()),
                                 3
                             );
                         }
@@ -231,6 +364,9 @@ class PayFlex extends PaymentModule
         Configuration::deleteByName('PAYFLEX_CLIENTID');
         Configuration::deleteByName('PAYFLEX_SECRET');
         Configuration::deleteByName('PAYFLEX_CRON_MODE');
+        foreach (\PayFlex\Updater::configurationKeys() as $updateKey) {
+            Configuration::deleteByName($updateKey);
+        }
         include dirname(__FILE__) . '/sql/uninstall.php';
         return parent::uninstall();
     }
@@ -245,6 +381,34 @@ class PayFlex extends PaymentModule
         if (((bool) Tools::isSubmit('submitPayFlexModule')) == true) {
             $this->postProcess();
         }
+        if (Tools::isSubmit('submitPayflexRemoveLegacy')) {
+            $removed = $this->removeLegacyModule();
+            if (!empty($removed)) {
+                $this->context->controller->confirmations[] =
+                    $this->l('The previous version of the module has been removed.');
+            } else {
+                $this->context->controller->warnings[] =
+                    $this->l('The previous version of the module could not be removed automatically. You may need to delete its folder from your server manually.');
+            }
+        }
+        $updater = $this->getUpdater();
+
+        // Manual "check now" and "update now" actions from the update panel.
+        if (Tools::isSubmit('submitPayflexUpdate')) {
+            $result = $updater->applyUpdate();
+            if ($result['success']) {
+                $this->context->controller->confirmations[] = $result['message'];
+            } else {
+                $this->context->controller->errors[] = $result['message'];
+            }
+        } elseif (Tools::isSubmit('submitPayflexCheckUpdate')) {
+            $updater->getLatestRelease(true);
+            $this->context->controller->confirmations[] = $this->l('Checked for updates.');
+        }
+
+        $updateAvailable = $updater->isUpdateAvailable();
+        $latestRelease = $updater->getCached();
+
         $token = $this->generateCronToken();
 
         $store_url = $this->context->link->getBaseLink();
@@ -274,7 +438,24 @@ class PayFlex extends PaymentModule
                 'payflex_console_cmd_effective' => $isMultistore ? $currentShopConsoleCmd : $baseConsoleCmd,
                 'payflex_current_shop_id' => $currentShopId,
                 'payflex_is_multistore' => (bool) $isMultistore,
-        )); 
+                'payflex_has_legacy' => $this->hasLegacyModule(),
+                'payflex_legacy_name' => self::LEGACY_MODULE_NAME,
+                'payflex_legacy_action' => $this->context->link->getAdminLink('AdminModules', false)
+                    . '&configure=' . $this->name
+                    . '&tab_module=' . $this->tab
+                    . '&module_name=' . $this->name
+                    . '&token=' . Tools::getAdminTokenLite('AdminModules'),
+                'payflex_current_version' => $this->version,
+                'payflex_update_available' => (bool) $updateAvailable,
+                'payflex_latest_version' => isset($latestRelease['version']) ? $latestRelease['version'] : '',
+                'payflex_latest_notes_url' => isset($latestRelease['notes_url']) ? $latestRelease['notes_url'] : '',
+                'payflex_latest_has_package' => !empty($latestRelease['download_url']),
+                'payflex_update_action' => $this->context->link->getAdminLink('AdminModules', false)
+                    . '&configure=' . $this->name
+                    . '&tab_module=' . $this->tab
+                    . '&module_name=' . $this->name
+                    . '&token=' . Tools::getAdminTokenLite('AdminModules'),
+        ));
         $output = $this->context->smarty->fetch($this->local_path . 'views/templates/admin/configure.tpl');
         return $output . $this->renderForm();
     }
@@ -324,7 +505,7 @@ class PayFlex extends PaymentModule
                         'label' => $this->l('Enable'),
                         'name' => 'PAYFLEX_LIVE_MODE',
                         'is_bool' => true,
-                        'desc' => $this->l('Use PayFlex as a payment option on your site'),
+                        'desc' => $this->l('Use Payflex as a payment option on your site'),
                         'values' => array(
                             array(
                                 'id' => 'active_on',
@@ -343,7 +524,7 @@ class PayFlex extends PaymentModule
                         'label' => $this->l('Production mode'),
                         'name' => 'PAYFLEX_PRODUCTION',
                         'is_bool' => true,
-                        'desc' => $this->l('Use PayFlex Production or Sandbox services'),
+                        'desc' => $this->l('Use Payflex Production or Sandbox services'),
                         'values' => array(
                             array(
                                 'id' => 'active_on',
@@ -388,7 +569,7 @@ class PayFlex extends PaymentModule
                         'type' => 'select',
                         'label' => $this->l('Cron Method'),
                         'name' => 'PAYFLEX_CRON_MODE',
-                        'desc' => $this->l('Choose how pending PayFlex orders are processed. Symfony Console is recommended for PS8/PS9. Legacy HTTP URL is kept for backwards compatibility.'),
+                        'desc' => $this->l('Choose how pending Payflex orders are processed. Symfony Console is recommended for PS8/PS9. Legacy HTTP URL is kept for backwards compatibility.'),
                         'options' => array(
                             'query' => array(
                                 array('id' => '0', 'name' => $this->l('Symfony Console Command (recommended)')),
@@ -402,13 +583,13 @@ class PayFlex extends PaymentModule
                         'type' => 'text',
                         'name' => 'PAYFLEX_CLIENTID',
                         'label' => $this->l('ClientID'),
-                        'desc' => $this->l('The ClientID as issued from PayFlex'),
+                        'desc' => $this->l('The ClientID as issued from Payflex'),
                     ),
                     array(
                         'type' => 'text',
                         'name' => 'PAYFLEX_SECRET',
                         'label' => $this->l('Secret'),
-                        'desc' => $this->l('The Secret key as issued from PayFlex'),
+                        'desc' => $this->l('The Secret key as issued from Payflex'),
                     )
                 ),
                 'submit' => array(
@@ -477,7 +658,7 @@ class PayFlex extends PaymentModule
                 // ->setCallToActionText('Pay with PayFlex')
                 ->setLogo(Media::getMediaPath(_PS_MODULE_DIR_ . $this->name . '/checkout.png'))
                 ->setAction($this->context->link->getModuleLink($this->name, 'redirect', array(), true));
-                // ->setAdditionalInformation($this->fetch('module:PayFlex/views/templates/front/payment_infos.tpl'));
+                // ->setAdditionalInformation($this->fetch('module:payflex/views/templates/front/payment_infos.tpl'));
 
             return [$newOption];
         }

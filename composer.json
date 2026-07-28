@@ -1,24 +1,44 @@
 {
-    "name": "payflexsa/payflex",
-    "description": "PayFlex - Flex the way you pay.",
+    "name": "payflex/prestashop-gateway",
+    "description": "Payflex - Flex the way you pay.",
     "type": "prestashop-module",
     "license": "proprietary",
+    "keywords": [
+        "prestashop",
+        "prestashop-module",
+        "payflex",
+        "payment",
+        "gateway",
+        "installments",
+        "bnpl"
+    ],
     "authors": [
         {
-            "name": "PayFlex"
+            "name": "Payflex"
         }
     ],
+    "support": {
+        "source": "https://github.com/PayFlexSA/payflex-prestashop-module",
+        "issues": "https://github.com/PayFlexSA/payflex-prestashop-module/issues"
+    },
     "require": {
-        "php": ">=7.2"
+        "php": ">=7.2",
+        "composer/installers": "^1.0 || ^2.0"
     },
     "autoload": {
         "psr-4": {
             "PayFlex\\": "src/"
         }
     },
+    "extra": {
+        "installer-name": "payflex"
+    },
     "config": {
         "preferred-install": "dist",
-        "sort-packages": true
+        "sort-packages": true,
+        "allow-plugins": {
+            "composer/installers": true
+        }
     },
     "minimum-stability": "stable",
     "prefer-stable": true

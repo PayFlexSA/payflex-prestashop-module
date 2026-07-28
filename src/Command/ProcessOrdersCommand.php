@@ -1,6 +1,6 @@
 <?php
 /**
- * PayFlex - Symfony Console Command for processing pending orders.
+ * Payflex - Symfony Console Command for processing pending orders.
  * Preferred over the legacy HTTP cron endpoint on PS8/PS9.
  *
  * Usage:
@@ -20,7 +20,7 @@ class ProcessOrdersCommand extends Command
     {
         $this
             ->setName('payflex:process-orders')
-            ->setDescription('Process pending PayFlex orders and validate approved transactions.')
+            ->setDescription('Process pending Payflex orders and validate approved transactions.')
             ->addOption(
                 'shop-id',
                 null,
@@ -32,16 +32,16 @@ class ProcessOrdersCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        /** @var \PayFlex $payflex */
-        $payflex = \Module::getInstanceByName('PayFlex');
+        /** @var \Payflex $payflex */
+        $payflex = \Module::getInstanceByName('payflex');
 
         if (!$payflex || !$payflex->active) {
-            $output->writeln('<error>PayFlex module is not active or not installed.</error>');
+            $output->writeln('<error>Payflex module is not active or not installed.</error>');
             return Command::FAILURE;
         }
 
         if ((int) \Configuration::get('PAYFLEX_CRON_MODE') === 1) {
-            $output->writeln('<error>PayFlex is configured to use the Legacy HTTP URL. Change the Cron Method to "Symfony Console Command" in the module settings to use this command.</error>');
+            $output->writeln('<error>Payflex is configured to use the Legacy HTTP URL. Change the Cron Method to "Symfony Console Command" in the module settings to use this command.</error>');
             return Command::FAILURE;
         }
 
@@ -52,7 +52,7 @@ class ProcessOrdersCommand extends Command
         }
         $payflex->cron = true;
 
-        $output->writeln('<info>Processing pending PayFlex orders...</info>');
+        $output->writeln('<info>Processing pending Payflex orders...</info>');
         $total = $payflex->processOrders($idShop);
         $output->writeln(sprintf('<info>Done. %d order(s) processed.</info>', $total));
 

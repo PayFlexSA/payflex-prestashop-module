@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <module>
-    <name>PayFlex</name>
-    <displayName><![CDATA[PayFlex]]></displayName>
+    <name>payflex</name>
+    <displayName><![CDATA[Payflex]]></displayName>
     <version><![CDATA[2.1.0]]></version>
-    <description><![CDATA[PayFlex - Flex the way you pay.]]></description>
-    <author><![CDATA[PayFlex]]></author>
+    <description><![CDATA[Payflex - Flex the way you pay.]]></description>
+    <author><![CDATA[Payflex]]></author>
     <tab><![CDATA[payments_gateways]]></tab>
-	<confirmUninstall><![CDATA[Are you sure you want to uninstall the PayFlex module?]]></confirmUninstall>
+	<confirmUninstall><![CDATA[Are you sure you want to uninstall the Payflex module?]]></confirmUninstall>
     <is_configurable>1</is_configurable>
     <need_instance>1</need_instance>
 </module>

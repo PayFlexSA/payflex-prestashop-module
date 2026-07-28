@@ -25,4 +25,4 @@
 * Don't forget to prefix your containers with your own identifier
 * to avoid any conflicts with others containers.
 */
-console.log('PayFlex. Flex the way you pay.');
+console.log('Payflex. Flex the way you pay.');

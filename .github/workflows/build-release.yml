@@ -1,0 +1,93 @@
+name: Build release package
+
+# Builds a clean, ready-to-upload module ZIP.
+#
+# - Push a version tag (e.g. 2.1.0) to build the package and attach it to the
+#   matching GitHub Release.
+# - Run manually (workflow_dispatch) from any branch to build and download the
+#   package as a workflow artifact for testing, without touching Releases.
+#
+# The archive's top-level folder is "payflex/", so a merchant can install it
+# directly through Modules > Upload a module.
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the module into a payflex/ folder
+        uses: actions/checkout@v4
+        with:
+          path: payflex
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+
+      - name: Build the runtime autoloader
+        working-directory: payflex
+        run: |
+          composer install --no-dev --optimize-autoloader --no-interaction --no-progress
+          # composer/installers only helps Composer place the module in modules/
+          # when it is required as a dependency; it is never used at runtime, so it
+          # must not ship inside the uploaded module. Drop it and refresh the map.
+          rm -rf vendor/composer/installers
+          composer dump-autoload --no-dev --optimize --no-interaction
+
+      - name: Read the module version
+        id: module
+        run: |
+          version="$(php -r 'echo (string) simplexml_load_file("payflex/config.xml")->version;')"
+          if [ -z "$version" ]; then
+            echo "Could not read the module version from config.xml." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Module version: $version"
+
+      - name: Ensure the tag matches the module version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="${{ steps.module.outputs.version }}"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag ($tag) does not match the version in config.xml ($version)." >&2
+            echo "Update config.xml and payflex.php to $tag, or re-tag, then try again." >&2
+            exit 1
+          fi
+
+      - name: Remove development, VCS and local files
+        run: |
+          cd payflex
+          rm -rf .git .github
+          rm -f .gitignore cache.txt
+          find . -name '.DS_Store' -delete
+
+      - name: Create the release ZIP
+        run: zip -r -q "payflex-${{ steps.module.outputs.version }}.zip" payflex
+
+      - name: Upload the package as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: payflex-${{ steps.module.outputs.version }}
+          path: payflex-${{ steps.module.outputs.version }}.zip
+          if-no-files-found: error
+
+      - name: Attach the package to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: payflex-${{ steps.module.outputs.version }}.zip
+          fail_on_unmatched_files: true

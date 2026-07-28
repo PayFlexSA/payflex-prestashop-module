@@ -24,7 +24,7 @@
 *  International Registered Trademark & Property of PrestaShop SA
 */
 
-class PayFlexValidationModuleFrontController extends ModuleFrontController
+class PayflexValidationModuleFrontController extends ModuleFrontController
 {
     /**
      * This class should be use by your Instant Payment

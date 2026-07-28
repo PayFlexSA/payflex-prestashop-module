@@ -93,7 +93,7 @@ class PayFlexService {
       if ($this->env != 'develop' && $this->env != 'production') {
           throw new Exception('Bad $env parameter');
       }
-        $cache_file = (defined('_PS_MODULE_DIR_') ? _PS_MODULE_DIR_ . 'PayFlex/' : dirname(__FILE__) . '/') . 'cache.txt';
+        $cache_file = (defined('_PS_MODULE_DIR_') ? _PS_MODULE_DIR_ . 'payflex/' : dirname(__FILE__) . '/') . 'cache.txt';
       if (file_exists($cache_file) && (filemtime($cache_file) > (time() - 60 * 1))) {
           $tokenFromCache = file_get_contents($cache_file);
           if(empty($tokenFromCache)){
@@ -340,7 +340,7 @@ class PayFlexService {
           || $info['http_code'] == 403) {
           $response->Errors = "Please check the API Key and Password";
         } else {
-          $response->Errors = 'Error connecting to PayFlex: ' . $info['http_code'];
+          $response->Errors = 'Error connecting to Payflex: ' . $info['http_code'];
         }
         return $response;
       }
