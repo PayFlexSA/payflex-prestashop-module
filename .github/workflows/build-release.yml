@@ -36,15 +36,81 @@ jobs:
           php-version: '8.1'
           tools: composer:v2
 
+      - name: Ensure config.xml and payflex.php declare the same version
+        run: |
+          cat > check-version.php <<'PHP'
+          <?php
+          // PrestaShop reads a module's version from its main file and only falls
+          // back to config.xml, while the in-module updater compares releases
+          // against config.xml. If the two ever disagree, every store would keep
+          // announcing an update that never clears, so refuse to build at all.
+          $config = trim((string) simplexml_load_file('payflex/config.xml')->version);
+          $main = null;
+          if (preg_match('/\$this->version\s*=\s*[\'"]([0-9][^\'"]*)[\'"]/', (string) file_get_contents('payflex/payflex.php'), $m)) {
+              $main = $m[1];
+          }
+
+          if ($config === '') {
+              fwrite(STDERR, "Could not read the module version from config.xml.\n");
+              exit(1);
+          }
+          if ($main === null) {
+              fwrite(STDERR, "Could not read the module version from payflex.php.\n");
+              exit(1);
+          }
+          if ($main !== $config) {
+              fwrite(STDERR, "Version mismatch: payflex.php declares $main, config.xml declares $config.\n");
+              fwrite(STDERR, "Set both to the same value before tagging a release.\n");
+              exit(1);
+          }
+
+          echo "Both files declare $config\n";
+          PHP
+          php check-version.php
+
       - name: Build the runtime autoloader
         working-directory: payflex
         run: |
+          # Ships composer/installers as Composer installed it. It is only used
+          # when the module is pulled in as a Composer dependency and is never
+          # loaded at runtime, but deleting it leaves vendor/composer/installed.*
+          # and the classmap describing files that are not in the package, which
+          # is worse than carrying the unused code.
           composer install --no-dev --optimize-autoloader --no-interaction --no-progress
-          # composer/installers only helps Composer place the module in modules/
-          # when it is required as a dependency; it is never used at runtime, so it
-          # must not ship inside the uploaded module. Drop it and refresh the map.
-          rm -rf vendor/composer/installers
-          composer dump-autoload --no-dev --optimize --no-interaction
+
+      - name: Check the shipped vendor directory describes only files it contains
+        working-directory: payflex
+        run: |
+          cat > ../check-vendor.php <<'PHP'
+          <?php
+          // The module's vendor/autoload.php is loaded by PrestaShop itself
+          // (Adapter\ContainerBuilder::loadModulesAutoloader), so its metadata
+          // has to match what is actually in the ZIP.
+          $problems = 0;
+
+          foreach ((array) require 'vendor/composer/autoload_classmap.php' as $class => $file) {
+              if (!is_file($file)) {
+                  fwrite(STDERR, "Classmap entry $class points at a missing file: $file\n");
+                  ++$problems;
+              }
+          }
+
+          $installed = require 'vendor/composer/installed.php';
+          foreach ($installed['versions'] as $name => $info) {
+              if (isset($info['install_path']) && !is_dir($info['install_path'])) {
+                  fwrite(STDERR, "Package $name is recorded at a missing path: " . $info['install_path'] . "\n");
+                  ++$problems;
+              }
+          }
+
+          if ($problems > 0) {
+              fwrite(STDERR, "vendor/ describes files that are not in the package.\n");
+              exit(1);
+          }
+
+          echo "vendor/ is self-consistent\n";
+          PHP
+          php ../check-vendor.php
 
       - name: Read the module version
         id: module

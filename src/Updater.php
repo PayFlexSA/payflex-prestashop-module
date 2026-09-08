@@ -50,6 +50,20 @@ class Updater
     /** Minimum time between remote version checks (seconds). */
     const CHECK_INTERVAL = 43200; // 12 hours
 
+    /**
+     * Prefix for the staging directory created alongside the module while an
+     * update is applied. The leading dot keeps it out of glob() based scans,
+     * and PrestaShop only treats a directory in modules/ as a module when it
+     * contains a matching <name>.php, which this never does.
+     */
+    const WORK_PREFIX = '.payflex-update-';
+
+    /**
+     * Paths carried across an update because they describe the server's copy of
+     * the module rather than the release itself.
+     */
+    const PRESERVED_PATHS = array('.git');
+
     /** Configuration keys (neutral, describe an ordinary "latest version" cache). */
     const KEY_LAST_CHECK = 'PAYFLEX_UPDATE_LAST_CHECK';
     const KEY_LATEST = 'PAYFLEX_UPDATE_LATEST';
@@ -298,8 +312,13 @@ class Updater
     }
 
     /**
-     * Download the latest release ZIP and apply it over the module directory,
-     * taking a full backup first and restoring it if anything goes wrong.
+     * Download the latest release and swap it into place.
+     *
+     * The new files are staged and fully verified before anything live is
+     * touched, then the two directories are swapped with a pair of rename()
+     * calls. That replaces the module wholesale, so files dropped in the new
+     * release do not linger, and it leaves no window in which the live
+     * directory holds a mixture of old and new files.
      *
      * PrestaShop applies the module's own upgrade/upgrade-*.php scripts on the
      * next admin page load once the on-disk version is higher than the version
@@ -329,19 +348,31 @@ class Updater
             return $this->result(false, $this->trans('An update is available but no downloadable package was found. Please update manually from the release page.'));
         }
 
-        $moduleDir = rtrim(_PS_MODULE_DIR_ . $this->module->name, '/\\');
-        if (!is_writable($moduleDir)) {
-            return $this->result(false, $this->trans('The module directory is not writable, so it cannot be updated automatically.'));
+        $modulesDir = rtrim(_PS_MODULE_DIR_, '/\\');
+        $moduleDir = $modulesDir . '/' . $this->module->name;
+
+        // The swap renames entries inside modules/, which needs write access to
+        // that directory itself and not only to the module folder.
+        if (!is_writable($modulesDir) || !is_writable($moduleDir)) {
+            return $this->result(false, $this->trans('The modules directory is not writable, so the update cannot be applied automatically.'));
         }
 
-        $work = rtrim(_PS_CACHE_DIR_, '/\\') . '/payflex_update_' . uniqid();
-        $backupDir = $work . '/backup';
+        // Staging has to sit next to the live directory: rename() cannot move a
+        // directory between filesystems, and the PrestaShop cache directory is
+        // not guaranteed to be on the same mount as modules/.
+        $work = $modulesDir . '/' . self::WORK_PREFIX . uniqid();
         $extractDir = $work . '/extracted';
+        $retiredDir = $work . '/previous';
         $zipFile = $work . '/release.zip';
 
         if (!@mkdir($work, 0775, true) || !@mkdir($extractDir, 0775, true)) {
             return $this->result(false, $this->trans('Could not create a temporary working directory for the update.'));
         }
+        $this->denyWebAccess($work);
+
+        // Set only when the module directory is left in a state a merchant has
+        // to look at, so the evidence is not deleted from under them.
+        $keepWork = false;
 
         try {
             // 1. Download.
@@ -349,35 +380,76 @@ class Updater
                 throw new \RuntimeException($this->trans('The update package could not be downloaded.'));
             }
 
-            // 2. Extract to a staging area (never straight over the live module).
+            // 2. Extract into staging, never over the live directory.
             if (!Tools::ZipExtract($zipFile, $extractDir)) {
                 throw new \RuntimeException($this->trans('The downloaded package could not be extracted.'));
             }
 
-            // 3. Locate the module root inside the archive and sanity-check it.
+            // 3. Tools::ZipExtract reports whether extraction started, not
+            //    whether it finished, so check the result against the archive
+            //    itself. Without this a truncated or partly-written package
+            //    would be swapped in as though it were sound.
+            if (!$this->verifyExtraction($zipFile, $extractDir)) {
+                throw new \RuntimeException($this->trans('The downloaded package is incomplete or damaged, so nothing was changed.'));
+            }
+
+            // 4. Locate the module inside the archive and check its version.
             $source = $this->locateModuleRoot($extractDir);
             if ($source === null) {
                 throw new \RuntimeException($this->trans('The downloaded package does not look like a valid module.'));
             }
+
             $newVersion = $this->readModuleVersion($source);
-            if ($newVersion === null || version_compare($newVersion, $this->module->version, '<=')) {
+            if ($newVersion === null) {
+                throw new \RuntimeException($this->trans('The version of the downloaded package could not be determined.'));
+            }
+
+            // PrestaShop reads a module's version from its main file and only
+            // falls back to config.xml, so a package where the two disagree
+            // would keep announcing an update after every successful install.
+            $mainVersion = $this->readMainFileVersion($source);
+            if ($mainVersion !== null && version_compare($mainVersion, $newVersion, '!=')) {
+                throw new \RuntimeException($this->trans('The downloaded package declares two different versions, so it was not installed.'));
+            }
+
+            if (version_compare($newVersion, $this->module->version, '<=')) {
                 throw new \RuntimeException($this->trans('The downloaded package is not newer than the installed version.'));
             }
 
-            // 4. Back up the current install, then copy the new files over it.
-            if (!@mkdir($backupDir, 0775, true)) {
-                throw new \RuntimeException($this->trans('Could not create a backup of the current module.'));
+            // 5. Swap, with nothing between the two renames.
+            if (!@rename($moduleDir, $retiredDir)) {
+                throw new \RuntimeException($this->trans('The installed version could not be moved aside, so nothing was changed.'));
             }
-            Tools::recurseCopy($moduleDir, $backupDir);
-            Tools::recurseCopy($source, $moduleDir);
+            if (!@rename($source, $moduleDir)) {
+                @rename($retiredDir, $moduleDir);
 
-            // 5. Verify the live directory is intact after the copy.
+                throw new \RuntimeException($this->trans('The new files could not be moved into place. The installed version has been restored.'));
+            }
+
+            // 6. Confirm what actually landed, and undo the swap if it is wrong.
             $applied = $this->readModuleVersion($moduleDir);
             if ($applied === null || version_compare($applied, $newVersion, '<')) {
-                // Roll back to the backup we just took.
-                Tools::recurseCopy($backupDir, $moduleDir);
-                throw new \RuntimeException($this->trans('The update could not be applied and the previous version was restored.'));
+                if (!@rename($moduleDir, $work . '/rejected') || !@rename($retiredDir, $moduleDir)) {
+                    $keepWork = true;
+
+                    throw new \RuntimeException(sprintf(
+                        $this->trans('The update failed and the installed version could not be restored automatically. A copy of it has been left in "%s".'),
+                        $retiredDir
+                    ));
+                }
+
+                throw new \RuntimeException($this->trans('The update could not be applied and the installed version was restored.'));
             }
+
+            // Version control data describes the server's copy rather than the
+            // release, so carry it over instead of discarding it with the old
+            // directory.
+            $this->carryOver($retiredDir, $moduleDir);
+
+            // The swap keeps every path but changes every inode, so an opcache
+            // configured not to revalidate timestamps would go on serving the
+            // replaced code.
+            $this->invalidateOpcache($moduleDir);
 
             $this->cleanup($work);
 
@@ -387,7 +459,9 @@ class Updater
             ));
         } catch (\Throwable $e) {
             PrestaShopLogger::addLog('payflex: update failed (' . $e->getMessage() . ')', 3);
-            $this->cleanup($work);
+            if (!$keepWork) {
+                $this->cleanup($work);
+            }
 
             return $this->result(false, $e->getMessage());
         }
@@ -416,6 +490,142 @@ class Updater
         }
 
         return null;
+    }
+
+    /**
+     * Check that an extracted archive is complete: every file it lists must be
+     * on disk at exactly the size the archive recorded.
+     *
+     * @param string $zipFile
+     * @param string $extractDir
+     *
+     * @return bool
+     */
+    protected function verifyExtraction($zipFile, $extractDir)
+    {
+        if (!class_exists('ZipArchive')) {
+            return false;
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($zipFile) !== true) {
+            return false;
+        }
+
+        $complete = true;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entry = $zip->statIndex($i);
+            if ($entry === false || !isset($entry['name'])) {
+                $complete = false;
+                break;
+            }
+
+            $name = str_replace('\\', '/', (string) $entry['name']);
+
+            // Refuse any entry that could resolve outside the staging directory.
+            if ($name === '' || $name[0] === '/' || strpos($name, '../') !== false) {
+                $complete = false;
+                break;
+            }
+
+            // Directory entries have nothing to compare.
+            if (substr($name, -1) === '/') {
+                continue;
+            }
+
+            $path = $extractDir . '/' . $name;
+            if (!is_file($path) || filesize($path) !== (int) $entry['size']) {
+                $complete = false;
+                break;
+            }
+        }
+        $zip->close();
+
+        return $complete;
+    }
+
+    /**
+     * Read the version a module declares in its main file, without executing it.
+     *
+     * @param string $dir
+     *
+     * @return string|null
+     */
+    protected function readMainFileVersion($dir)
+    {
+        $file = $dir . '/' . $this->module->name . '.php';
+        if (!is_file($file)) {
+            return null;
+        }
+
+        $matched = preg_match(
+            '/\$this->version\s*=\s*[\'"]([0-9][^\'"]*)[\'"]/',
+            (string) file_get_contents($file),
+            $matches
+        );
+
+        return $matched ? $matches[1] : null;
+    }
+
+    /**
+     * Keep a working directory's contents from being served over HTTP for the
+     * few seconds it exists inside modules/.
+     *
+     * @param string $dir
+     */
+    protected function denyWebAccess($dir)
+    {
+        @file_put_contents(
+            $dir . '/.htaccess',
+            "<IfModule !mod_authz_core.c>\n    Order deny,allow\n    Deny from all\n</IfModule>\n"
+            . "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n"
+        );
+    }
+
+    /**
+     * Move the paths listed in PRESERVED_PATHS out of the replaced directory and
+     * into the newly installed one.
+     *
+     * @param string $from Retired module directory.
+     * @param string $to   Newly installed module directory.
+     */
+    protected function carryOver($from, $to)
+    {
+        foreach (self::PRESERVED_PATHS as $relative) {
+            $source = $from . '/' . $relative;
+            $target = $to . '/' . $relative;
+
+            if (file_exists($source) && !file_exists($target)) {
+                @rename($source, $target);
+            }
+        }
+    }
+
+    /**
+     * Drop the swapped-in files from the opcode cache.
+     *
+     * @param string $dir
+     */
+    protected function invalidateOpcache($dir)
+    {
+        if (!function_exists('opcache_invalidate')) {
+            return;
+        }
+
+        try {
+            $files = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::LEAVES_ONLY
+            );
+            foreach ($files as $file) {
+                if ($file->isFile() && strtolower($file->getExtension()) === 'php') {
+                    @opcache_invalidate($file->getPathname(), true);
+                }
+            }
+        } catch (\Exception $e) {
+            // A stale entry is recoverable and PHP revalidates by timestamp in
+            // the default configuration, so this is not worth failing over.
+        }
     }
 
     /**

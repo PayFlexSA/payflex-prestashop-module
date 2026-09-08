@@ -2,7 +2,7 @@
 <module>
     <name>payflex</name>
     <displayName><![CDATA[Payflex]]></displayName>
-    <version><![CDATA[2.1.1]]></version>
+    <version><![CDATA[2.1.2]]></version>
     <description><![CDATA[Payflex - Flex the way you pay.]]></description>
     <author><![CDATA[Payflex]]></author>
     <tab><![CDATA[payments_gateways]]></tab>

@@ -30,6 +30,8 @@ class ProcessOrdersCommand extends Command
             );
     }
 
+    // Exit codes are returned as plain integers, not Command::SUCCESS / Command::FAILURE:
+    // those constants arrived in Symfony 5.1, and PrestaShop 8 bundles Symfony 4.4.
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         /** @var \Payflex $payflex */
@@ -37,12 +39,12 @@ class ProcessOrdersCommand extends Command
 
         if (!$payflex || !$payflex->active) {
             $output->writeln('<error>Payflex module is not active or not installed.</error>');
-            return Command::FAILURE;
+            return 1;
         }
 
         if ((int) \Configuration::get('PAYFLEX_CRON_MODE') === 1) {
             $output->writeln('<error>Payflex is configured to use the Legacy HTTP URL. Change the Cron Method to "Symfony Console Command" in the module settings to use this command.</error>');
-            return Command::FAILURE;
+            return 1;
         }
 
         $idShop = (int) $input->getOption('shop-id');
@@ -56,6 +58,6 @@ class ProcessOrdersCommand extends Command
         $total = $payflex->processOrders($idShop);
         $output->writeln(sprintf('<info>Done. %d order(s) processed.</info>', $total));
 
-        return Command::SUCCESS;
+        return 0;
     }
 }

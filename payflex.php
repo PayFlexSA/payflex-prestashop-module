@@ -40,7 +40,7 @@ class Payflex extends PaymentModule
     {
         $this->name = 'payflex';
         $this->tab = 'payments_gateways';
-        $this->version = '2.1.1';
+        $this->version = '2.1.2';
         $this->author = 'Payflex';
         $this->need_instance = 1;
 
