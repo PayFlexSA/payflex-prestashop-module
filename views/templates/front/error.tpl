@@ -23,11 +23,13 @@
 *  International Registered Trademark & Property of PrestaShop SA
 *}
 
-<div>
+{extends file='page.tpl'}
+
+{block name='page_content'}
 	<h3>{l s='An error occurred' mod='payflex'}:</h3>
 	<ul class="alert alert-danger">
 		{foreach from=$errors item='error'}
-			<li>{$error|escape:'htmlall':'UTF-8'}.</li>
+			<li>{$error|escape:'htmlall':'UTF-8'}</li>
 		{/foreach}
 	</ul>
-</div>
+{/block}

@@ -37,6 +37,14 @@ class PayflexRedirectModuleFrontController extends ModuleFrontController
         if($live == false) {
             return $this->displayError('Payflex is not set to live');
         }
+
+        // The payment option is already hidden when these fail, but this endpoint
+        // can be reached directly.
+        $cartCurrency = new Currency((int) Context::getContext()->cart->id_currency);
+        if (count($this->module->getAvailabilityIssues((string) $cartCurrency->iso_code)) > 0) {
+            return $this->displayError('Payflex is not available for this order.');
+        }
+
         $prod = Configuration::get('PAYFLEX_PRODUCTION', false);
         $clientId = Configuration::get('PAYFLEX_CLIENTID', null);
         $secret = Configuration::get('PAYFLEX_SECRET', null);
@@ -129,8 +137,12 @@ class PayflexRedirectModuleFrontController extends ModuleFrontController
         /**
          * Set error message and description for the template.
          */
-        array_push($this->errors, $this->module->l($message), $description);
+        $this->errors[] = $this->module->l($message);
+        if ($description) {
+            $this->errors[] = $description;
+        }
+        $this->context->smarty->assign('errors', $this->errors);
 
-        return $this->setTemplate('error.tpl');
+        return $this->setTemplate('module:payflex/views/templates/front/error.tpl');
     }
 }

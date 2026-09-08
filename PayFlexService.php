@@ -44,6 +44,13 @@ class PayFlexProduct {
 const CURL_OK = 0;
 
 class PayFlexService {
+  /**
+   * The access token is cached in Configuration rather than on disk, so it is
+   * never reachable over HTTP and is scoped to the shop like every other setting.
+   */
+  const TOKEN_CACHE_KEY = 'PAYFLEX_API_TOKEN';
+  const TOKEN_CACHE_TTL = 60;
+
   public $environments = array();
   public $log;
 
@@ -101,20 +108,59 @@ class PayFlexService {
           $this->lastError = 'Bad $env parameter';
           return false;
       }
-      $cache_file = (defined('_PS_MODULE_DIR_') ? _PS_MODULE_DIR_ . 'payflex/' : dirname(__FILE__) . '/') . 'cache.txt';
-      if (file_exists($cache_file) && (filemtime($cache_file) > (time() - 60 * 1))) {
-          $tokenFromCache = file_get_contents($cache_file);
-          if (!empty($tokenFromCache)) {
-              return $tokenFromCache;
-          }
+      $tokenFromCache = $this->getCachedToken();
+      if ($tokenFromCache !== false) {
+          return $tokenFromCache;
       }
 
       $freshToken = $this->getTokenApiCall();
       if ($freshToken === false) {
           return false;
       }
-      file_put_contents($cache_file, $freshToken, LOCK_EX);
+      $this->storeToken($freshToken);
       return $freshToken;
+  }
+
+  /**
+   * Ties a cached token to the environment and client id it was issued for, so
+   * changing either one discards it instead of reusing another account's token.
+   */
+  private function tokenFingerprint()
+  {
+      return md5($this->env . '|' . $this->clientId);
+  }
+
+  /**
+   * @return string|false Cached token while it is still valid, false otherwise.
+   */
+  private function getCachedToken()
+  {
+      if (!class_exists('Configuration')) {
+          return false;
+      }
+
+      $cached = json_decode((string) Configuration::get(self::TOKEN_CACHE_KEY), true);
+      if (!is_array($cached) || !isset($cached['token'], $cached['expires'], $cached['fingerprint'])) {
+          return false;
+      }
+      if ($cached['fingerprint'] !== $this->tokenFingerprint() || (int) $cached['expires'] <= time()) {
+          return false;
+      }
+
+      return $cached['token'];
+  }
+
+  private function storeToken($token)
+  {
+      if (!class_exists('Configuration')) {
+          return;
+      }
+
+      Configuration::updateValue(self::TOKEN_CACHE_KEY, json_encode(array(
+          'token' => $token,
+          'expires' => time() + self::TOKEN_CACHE_TTL,
+          'fingerprint' => $this->tokenFingerprint(),
+      )));
   }
 
   /**

@@ -137,14 +137,7 @@ class Payflex extends PaymentModule
         $installed = parent::install() &&
         $this->registerHook('header') &&
         $this->registerHook('displayBackOfficeHeader') &&
-        $this->registerHook('payment') &&
         $this->registerHook('paymentOptions') &&
-        $this->registerHook('paymentReturn') &&
-        $this->registerHook('actionOrderSlipAdd') &&
-        $this->registerHook('displayOrderConfirmation') &&
-        $this->registerHook('displayOrderDetail') &&
-        $this->registerHook('displayPayment') &&
-        $this->registerHook('displayProductButtons') &&
         $this->registerHook('displayProductAdditionalInfo');
 
         // Once this install has succeeded, clean up any earlier copy of the
@@ -160,6 +153,11 @@ class Payflex extends PaymentModule
      * Name of the earlier, differently-cased copy of this module.
      */
     const LEGACY_MODULE_NAME = 'PayFlex';
+
+    /**
+     * The only currency Payflex settles in.
+     */
+    const SUPPORTED_CURRENCY = 'ZAR';
 
     /**
      * Detect whether an earlier copy of this module is still present, either as
@@ -386,6 +384,7 @@ class Payflex extends PaymentModule
         Configuration::deleteByName('PAYFLEX_SECRET');
         Configuration::deleteByName('PAYFLEX_CRON_MODE');
         Configuration::deleteByName('PAYFLEX_CRON_TOKEN');
+        Configuration::deleteByName('PAYFLEX_API_TOKEN');
         foreach (\PayFlex\Updater::configurationKeys() as $updateKey) {
             Configuration::deleteByName($updateKey);
         }
@@ -480,8 +479,17 @@ class Payflex extends PaymentModule
                     . '&module_name=' . $this->name
                     . '&token=' . Tools::getAdminTokenLite('AdminModules'),
         ));
+        $notice = '';
+        $availabilityIssues = $this->getAvailabilityIssues();
+        if (count($availabilityIssues) > 0) {
+            $notice = $this->displayInformation(
+                $this->l('Payflex will only appear at checkout once these are resolved:')
+                . '<ul><li>' . implode('</li><li>', $availabilityIssues) . '</li></ul>'
+            );
+        }
+
         $output = $this->context->smarty->fetch($this->local_path . 'views/templates/admin/configure.tpl');
-        return $output . $this->renderForm();
+        return $notice . $output . $this->renderForm();
     }
 
     /**
@@ -670,99 +678,54 @@ class Payflex extends PaymentModule
         $this->context->controller->addCSS($this->_path . '/views/css/front.css');
     }
 
+    /**
+     * Reasons Payflex cannot be offered. An empty array means it can be.
+     *
+     * Pass a cart's currency to check that cart. Only a null currency reports on the
+     * shop as a whole, which is what the back office notice needs.
+     */
+    public function getAvailabilityIssues($currencyIsoCode = null)
+    {
+        $issues = array();
+
+        $clientId = Configuration::get('PAYFLEX_CLIENTID');
+        $secret = Configuration::get('PAYFLEX_SECRET');
+        if (empty($clientId) || empty($secret)) {
+            $issues[] = $this->l('The ClientID and Secret have not been saved yet.');
+        }
+
+        if ($currencyIsoCode === null) {
+            $shopHasCurrency = (int) Currency::getIdByIsoCode(self::SUPPORTED_CURRENCY, (int) $this->context->shop->id);
+            if ($shopHasCurrency <= 0) {
+                $issues[] = sprintf($this->l('%s is not enabled as a currency for this shop.'), self::SUPPORTED_CURRENCY);
+            }
+        } elseif ($currencyIsoCode !== self::SUPPORTED_CURRENCY) {
+            $issues[] = sprintf($this->l('The cart is not priced in %s.'), self::SUPPORTED_CURRENCY);
+        }
+
+        return $issues;
+    }
+
     public function hookPaymentOptions($params)
     {
-        $live = Configuration::get('PAYFLEX_LIVE_MODE', true);
-        if ($live != false) {
-            // $this->smarty->assign(
-            //     $this->getTemplateVars()
-            // );
-            $newOption = new PaymentOption();
-            $newOption->setModuleName($this->name)
-                // ->setCallToActionText('Pay with PayFlex')
-                ->setLogo(Media::getMediaPath(_PS_MODULE_DIR_ . $this->name . '/checkout.png'))
-                ->setAction($this->context->link->getModuleLink($this->name, 'redirect', array(), true));
-                // ->setAdditionalInformation($this->fetch('module:payflex/views/templates/front/payment_infos.tpl'));
-
-            return [$newOption];
+        if (!Configuration::get('PAYFLEX_LIVE_MODE')) {
+            return array();
         }
+
+        $cart = isset($params['cart']) ? $params['cart'] : $this->context->cart;
+        $currency = new Currency((int) $cart->id_currency);
+        if (count($this->getAvailabilityIssues((string) $currency->iso_code)) > 0) {
+            return array();
+        }
+
+        $newOption = new PaymentOption();
+        $newOption->setModuleName($this->name)
+            ->setLogo(Media::getMediaPath(_PS_MODULE_DIR_ . $this->name . '/checkout.png'))
+            ->setAction($this->context->link->getModuleLink($this->name, 'redirect', array(), true));
+
+        return array($newOption);
     }
 
-    /**
-     * This method is used to render the payment button,
-     * Take care if the button should be displayed or not.
-     */
-    public function hookPayment($params)
-    {
-        // $currency_id = $params['cart']->id_currency;
-        // $currency = new Currency((int)$currency_id);
-
-        // if (in_array($currency->iso_code, $this->limited_currencies) == false)
-        //     return false;
-
-        // $this->smarty->assign('module_dir', $this->_path);
-
-        // return $this->display(__FILE__, 'views/templates/hook/payment.tpl');
-        // return 'PayFlex:hookPayment';
-    }
-
-    /**
-     * This hook is used to display the order confirmation page.
-     */
-    public function hookPaymentReturn($params)
-    {
-        // if ($this->active == false)
-        //     return;
-
-        // $order = $params['objOrder'];
-
-        // if ($order->getCurrentOrderState()->id != Configuration::get('PS_OS_ERROR'))
-        //     $this->smarty->assign('status', 'ok');
-
-        // $this->smarty->assign(array(
-        //     'id_order' => $order->id,
-        //     'reference' => $order->reference,
-        //     'params' => $params,
-        //     'total' => Tools::displayPrice($params['total_to_pay'], $params['currencyObj'], false),
-        // ));
-
-        // return $this->display(__FILE__, 'views/templates/hook/confirmation.tpl');
-        // return 'PayFlex:hookPaymentReturn';
-    }
-
-    public function hookActionOrderSlipAdd()
-    {
-        /* Place your code here. */
-        // return 'PayFlex:hookActionOrderSlipAdd';
-    }
-
-    public function hookDisplayOrderConfirmation()
-    {
-        /* Place your code here. */
-        // return 'PayFlex:hookDisplayOrderConfirmation';
-    }
-
-    public function hookDisplayOrderDetail()
-    {
-        /* Place your code here. */
-        // return 'PayFlex:hookDisplayOrderDetail';
-    }
-
-    /* Called when needing to build a list of the available payment solutions,
-    during the order process. Ideal location to enable the choice of a payment module
-    that you have developed. */
-    public function hookDisplayPayment()
-    {
-        /* Place your code here. */
-        // return 'PayFlex:hookDisplayPayment';
-    }
-
-    public function hookDisplayProductButtons()
-    {
-        /* Place your code here. */
-        // return 'PayFlex:hookDisplayProductButtons';
-    }
-   
     public function hookDisplayProductAdditionalInfo($params)
     {
         if (!Configuration::get('PAYFLEX_WIDGET_ENABLE')) {

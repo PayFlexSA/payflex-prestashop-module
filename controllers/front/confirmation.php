@@ -110,8 +110,7 @@ class PayflexConfirmationModuleFrontController extends ModuleFrontController
         if($secure_key != $customer->secure_key) {
             // This customer doesn't belong to this cart
             // perhaps the prestashop session expired or something
-            $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
-            return $this->setTemplate('error.tpl');
+            return $this->displayError();
         }
 
 
@@ -152,8 +151,7 @@ class PayflexConfirmationModuleFrontController extends ModuleFrontController
                 $secure_key);
         } catch(Exception $e) {
             // Not sure what to do here
-            $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
-            return $this->setTemplate('error.tpl');
+            return $this->displayError();
         }
         }
 
@@ -169,8 +167,15 @@ class PayflexConfirmationModuleFrontController extends ModuleFrontController
             /**
              * An error occured and is shown on a new page.
              */
-            $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
-            return $this->setTemplate('error.tpl');
+            return $this->displayError();
         }
+    }
+
+    protected function displayError()
+    {
+        $this->errors[] = $this->module->l('An error occured. Please contact the merchant for more information');
+        $this->context->smarty->assign('errors', $this->errors);
+
+        return $this->setTemplate('module:payflex/views/templates/front/error.tpl');
     }
 }
