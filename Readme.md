@@ -20,13 +20,29 @@ A payment gateway integration for PrestaShop that enables Payflex payment proces
 3. Configure your Payflex credentials
 
 ### With Composer
+
+> **Only for shops installed from source (a git checkout).** PrestaShop's release
+> ZIPs ship a prebuilt `vendor/` and **no root `composer.json`**. In such a shop
+> `composer require` finds no manifest, writes a new one containing only this
+> module, and then prunes `vendor/` to match - **deleting every PrestaShop
+> dependency and taking the site down** with
+> `Class "PrestaShop\PrestaShop\Core\Version" not found`.
+> If your shop came from a ZIP, use the release ZIP method above.
+
+Confirm the shop root has a `composer.json` before running anything. If it does:
 ```bash
 composer require payflex/prestashop-gateway
 ```
-The shop's root `composer.json` must allow the installer plugin:
+`composer/installers` routes the module to `modules/payflex`. PrestaShop's own
+manifest already allows that plugin; if yours does not, add this line to the
+**existing** `config.allow-plugins` block - do not replace the file:
 ```json
-{ "config": { "allow-plugins": { "composer/installers": true } } }
+"composer/installers": true
 ```
+
+Recovering a shop already broken this way: restore `vendor/` and `composer.lock`
+from the PrestaShop release ZIP matching your version, delete the `composer.json`
+Composer created, and clear `var/cache`.
 
 > **Upgrading from 2.0.x:** the module folder was renamed from `PayFlex` to `payflex`.
 > Record your ClientID and Secret, uninstall the old module, then install this one.
